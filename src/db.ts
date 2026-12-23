@@ -153,8 +153,42 @@ async function initPostgres(): Promise<void> {
     CREATE INDEX IF NOT EXISTS idx_entries_kind ON entries (kind);
     CREATE INDEX IF NOT EXISTS idx_challenges_expires ON challenges (expires_at_ms);
   `);
+  await hardenPostgres();
   await seedCounters();
   await seedInauguralEntry();
+}
+
+async function hardenPostgres(): Promise<void> {
+  const client = getPool();
+  await client.query(`
+    ALTER TABLE entries ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE challenges ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE counters ENABLE ROW LEVEL SECURITY;
+
+    DROP POLICY IF EXISTS "public read entries" ON entries;
+    CREATE POLICY "public read entries" ON entries
+      FOR SELECT
+      USING (true);
+
+    DROP POLICY IF EXISTS "public read counters" ON counters;
+    CREATE POLICY "public read counters" ON counters
+      FOR SELECT
+      USING (true);
+  `);
+
+  const roles = await client.query<{ rolname: string }>(
+    "SELECT rolname FROM pg_roles WHERE rolname IN ('anon', 'authenticated', 'service_role')",
+  );
+  if (roles.rowCount === 0) return;
+
+  await client.query(`
+    REVOKE ALL ON TABLE entries FROM anon, authenticated, service_role;
+    REVOKE ALL ON TABLE challenges FROM anon, authenticated, service_role;
+    REVOKE ALL ON TABLE counters FROM anon, authenticated, service_role;
+    REVOKE ALL ON SEQUENCE entries_id_seq FROM anon, authenticated, service_role;
+    GRANT SELECT ON TABLE entries TO anon, authenticated;
+    GRANT SELECT ON TABLE counters TO anon, authenticated;
+  `);
 }
 
 async function seedCounters(): Promise<void> {

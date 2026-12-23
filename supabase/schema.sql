@@ -61,3 +61,17 @@ create policy "public read counters" on counters
 
 -- No insert/update/delete policies for anon or authenticated roles.
 -- Writes happen only from the server using the database connection string.
+-- challenges stays closed: RLS is on and those roles have no table privileges.
+
+revoke all on table entries from anon, authenticated, service_role;
+revoke all on table challenges from anon, authenticated, service_role;
+revoke all on table counters from anon, authenticated, service_role;
+revoke all on sequence entries_id_seq from anon, authenticated, service_role;
+
+grant select on table entries to anon, authenticated;
+grant select on table counters to anon, authenticated;
+
+alter default privileges for role postgres in schema public
+  revoke all on tables from anon, authenticated, service_role;
+alter default privileges for role postgres in schema public
+  revoke all on sequences from anon, authenticated, service_role;
