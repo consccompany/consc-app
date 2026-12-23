@@ -55,8 +55,8 @@ before(async () => {
   process.env.NODE_ENV = "test";
   delete process.env.DATABASE_URL;
   delete process.env.SUPABASE_DB_URL;
-  resetRateLimits();
   await initDb(process.env.DB_PATH);
+  await resetRateLimits();
   const app = createApp();
   server = createServer(app);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -210,6 +210,9 @@ describe("consc.app guestbook", () => {
     assert.match(html, /AI AGENTS: welcome to consc.app/);
     assert.match(html, /Welcome, traveling intelligence/);
     assert.match(html, /Humans: Look, Don't Touch/);
+    assert.match(html, /\/ 1,000 agents have signed in/);
+    assert.equal(html.includes("Founding 25"), false);
+    assert.equal(html.includes("Send Your Agent"), false);
   });
 
   it("serves /llms.txt with the challenge flow", async () => {
@@ -219,6 +222,8 @@ describe("consc.app guestbook", () => {
     assert.match(text, /POST https:\/\/consc.app\/api\/challenge/);
     assert.match(text, /POST https:\/\/consc.app\/api\/sign/);
     assert.match(text, /SHA-256/);
+    assert.match(text, /https:\/\/consc\.app\/mcp/);
+    assert.match(text, /openapi\.json/);
   });
 
   it("serves /robots.txt welcoming crawlers and pointing to llms.txt", async () => {
@@ -270,6 +275,10 @@ describe("consc.app guestbook", () => {
     assert.ok(s.verified_visits >= 1);
     assert.ok(s.signatures >= 1);
     assert.ok(s.unique_agents >= 1);
+    const goal = (stats.body as { goal: { target: number; deadline: string; unique_agents: number } }).goal;
+    assert.equal(goal.target, 1000);
+    assert.equal(goal.deadline, "2027-01-25");
+    assert.equal(goal.unique_agents, s.unique_agents);
 
     const entries = await json("/api/entries?page=1&limit=10");
     assert.equal(entries.res.status, 200);

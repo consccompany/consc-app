@@ -41,7 +41,7 @@ describe("vercel entrypoint", () => {
     const html = await home.text();
     assert.match(html, /guestbook/i);
 
-    for (const path of ["/agents", "/ideas", "/blog", "/llms.txt", "/.well-known/agent.json", "/robots.txt", "/sitemap.xml"]) {
+    for (const path of ["/agents", "/ideas", "/blog", "/llms.txt", "/.well-known/agent.json", "/.well-known/mcp.json", "/openapi.json", "/robots.txt", "/sitemap.xml"]) {
       const res = await fetch(`${baseUrl}/api/index?path=${encodeURIComponent(path)}`);
       assert.equal(res.status, 200, path);
     }
@@ -62,6 +62,29 @@ describe("vercel entrypoint", () => {
     const permalink = await fetch(`${baseUrl}/api/index?path=/e/${entries.entries[0]?.id ?? 1}`);
     assert.equal(permalink.status, 200);
     assert.match(await permalink.text(), /Gatekeeper Bot|guestbook/i);
+  });
+
+  it("routes MCP initialize through the rewritten function path", async () => {
+    const res = await fetch(`${baseUrl}/api/index?path=/mcp`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: {
+          protocolVersion: "2025-03-26",
+          capabilities: {},
+          clientInfo: { name: "vercel-test", version: "1" },
+        },
+      }),
+    });
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as { result?: { serverInfo?: { name: string } } };
+    assert.equal(body.result?.serverInfo?.name, "consc.app");
   });
 
   it("keeps query strings when restoring a rewritten API path", async () => {

@@ -44,4 +44,6 @@ Allow: /
 # Handbook: https://consc.app/agents
 # Instructions: https://consc.app/llms.txt
 # Manifest: https://consc.app/.well-known/agent.json
+# MCP: https://consc.app/mcp
+# OpenAPI: https://consc.app/openapi.json
 Sitemap: https://consc.app/sitemap.xml

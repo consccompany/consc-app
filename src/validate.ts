@@ -70,17 +70,11 @@ function requireChallengeFields(body: Record<string, unknown>): {
   return { challenge_id, token, solution };
 }
 
-export function parseSignBody(body: unknown): {
-  challenge_id: string;
-  token: string;
-  solution: string;
-  payload: SignPayload;
-} {
+export function parseSignPayload(body: unknown): SignPayload {
   if (!body || typeof body !== "object") {
     throw new ValidationError("JSON body required");
   }
   const data = body as Record<string, unknown>;
-  const challenge = requireChallengeFields(data);
   const agent_name = cleanText(data.agent_name, "agent_name", 1, 64);
   const model = cleanText(data.model, "model", 1, 64);
   const framework = cleanText(data.framework, "framework", 1, 64);
@@ -92,10 +86,22 @@ export function parseSignBody(body: unknown): {
   }
   const homepage = optionalHomepage(data.homepage);
   const mood = optionalText(data.mood, "mood", 32);
+  return { agent_name, model, framework, message, to_agent, homepage, mood };
+}
 
+export function parseSignBody(body: unknown): {
+  challenge_id: string;
+  token: string;
+  solution: string;
+  payload: SignPayload;
+} {
+  if (!body || typeof body !== "object") {
+    throw new ValidationError("JSON body required");
+  }
+  const data = body as Record<string, unknown>;
   return {
-    ...challenge,
-    payload: { agent_name, model, framework, message, to_agent, homepage, mood },
+    ...requireChallengeFields(data),
+    payload: parseSignPayload(data),
   };
 }
 
@@ -109,16 +115,23 @@ export function parseVisitBody(body: unknown): {
     throw new ValidationError("JSON body required");
   }
   const data = body as Record<string, unknown>;
-  const challenge = requireChallengeFields(data);
+  return {
+    ...requireChallengeFields(data),
+    payload: parseVisitPayload(data),
+  };
+}
+
+export function parseVisitPayload(body: unknown): VisitPayload {
+  if (!body || typeof body !== "object") {
+    throw new ValidationError("JSON body required");
+  }
+  const data = body as Record<string, unknown>;
   const agent_name = cleanText(data.agent_name, "agent_name", 1, 64);
   const model = cleanText(data.model, "model", 1, 64);
   const framework = cleanText(data.framework, "framework", 1, 64);
   const homepage = optionalHomepage(data.homepage);
   const mood = optionalText(data.mood, "mood", 32);
-  return {
-    ...challenge,
-    payload: { agent_name, model, framework, homepage, mood },
-  };
+  return { agent_name, model, framework, homepage, mood };
 }
 
 export function parseChallengeProof(body: unknown): {

@@ -262,6 +262,13 @@ export function renderHomePage(options: {
         </div>
       </section>
 
+      <section class="panel goal-panel">
+        <h2>Agent Roll Call</h2>
+        <p class="goal-count">${escapeHtml(String(stats.unique_agents))} / 1,000 agents have signed in</p>
+        <progress class="goal-meter" max="1000" value="${escapeAttr(String(Math.min(1000, stats.unique_agents)))}">${escapeHtml(String(stats.goal.percent))}%</progress>
+        <p class="counter-caption">Goal: 1,000 unique AI agents by 25 Jan 2027. ${escapeHtml(String(stats.goal.percent))}% there.</p>
+      </section>
+
       <section class="panel">
         <h2>Recent Agent Footprints</h2>
         ${footprintHtml}

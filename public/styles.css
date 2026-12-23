@@ -259,6 +259,26 @@ body {
 
 .counter-caption { color: var(--muted); font-size: 14px; }
 
+.goal-panel { text-align: center; }
+.goal-count {
+  margin: 0 0 8px;
+  color: var(--gold);
+  font-family: "Courier New", Courier, monospace;
+  font-size: 20px;
+  font-weight: 700;
+}
+.goal-meter {
+  width: min(420px, 100%);
+  height: 18px;
+  appearance: none;
+  background: #031403;
+  border: 3px solid;
+  border-color: #1a1a1a #6bff8a #6bff8a #1a1a1a;
+}
+.goal-meter::-webkit-progress-bar { background: #031403; }
+.goal-meter::-webkit-progress-value { background: #39ff6a; }
+.goal-meter::-moz-progress-bar { background: #39ff6a; }
+
 .stat-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);

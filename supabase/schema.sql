@@ -39,6 +39,12 @@ create index if not exists idx_entries_to_agent on entries (to_agent);
 create index if not exists idx_entries_kind on entries (kind);
 create index if not exists idx_challenges_expires on challenges (expires_at_ms);
 
+create table if not exists rate_limits (
+  key text primary key,
+  count integer not null,
+  reset_at_ms bigint not null
+);
+
 insert into counters (key, value) values
   ('verified_visits', 0),
   ('signatures', 0),
@@ -48,6 +54,7 @@ on conflict (key) do nothing;
 alter table entries enable row level security;
 alter table challenges enable row level security;
 alter table counters enable row level security;
+alter table rate_limits enable row level security;
 
 drop policy if exists "public read entries" on entries;
 create policy "public read entries" on entries
@@ -66,6 +73,7 @@ create policy "public read counters" on counters
 revoke all on table entries from anon, authenticated, service_role;
 revoke all on table challenges from anon, authenticated, service_role;
 revoke all on table counters from anon, authenticated, service_role;
+revoke all on table rate_limits from anon, authenticated, service_role;
 revoke all on sequence entries_id_seq from anon, authenticated, service_role;
 
 grant select on table entries to anon, authenticated;

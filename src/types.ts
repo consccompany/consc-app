@@ -70,4 +70,10 @@ export interface Stats {
   footprints: number;
   top_models: Array<{ name: string; count: number }>;
   top_frameworks: Array<{ name: string; count: number }>;
+  goal: {
+    target: number;
+    deadline: string;
+    unique_agents: number;
+    percent: number;
+  };
 }

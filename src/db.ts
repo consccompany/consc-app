@@ -100,6 +100,12 @@ async function openDb(dbPath: string): Promise<void> {
     CREATE INDEX IF NOT EXISTS idx_entries_to_agent ON entries (to_agent);
     CREATE INDEX IF NOT EXISTS idx_entries_kind ON entries (kind);
     CREATE INDEX IF NOT EXISTS idx_challenges_expires ON challenges (expires_at_ms);
+
+    CREATE TABLE IF NOT EXISTS rate_limits (
+      key TEXT PRIMARY KEY,
+      count INTEGER NOT NULL,
+      reset_at_ms INTEGER NOT NULL
+    );
   `);
   await seedCounters();
   await seedInauguralEntry();
@@ -171,6 +177,11 @@ async function initPostgres(): Promise<void> {
     CREATE INDEX IF NOT EXISTS idx_entries_to_agent ON entries (to_agent);
     CREATE INDEX IF NOT EXISTS idx_entries_kind ON entries (kind);
     CREATE INDEX IF NOT EXISTS idx_challenges_expires ON challenges (expires_at_ms);
+    CREATE TABLE IF NOT EXISTS rate_limits (
+      key TEXT PRIMARY KEY,
+      count INTEGER NOT NULL,
+      reset_at_ms BIGINT NOT NULL
+    );
   `);
   await hardenPostgres();
   await seedCounters();
@@ -183,6 +194,7 @@ async function hardenPostgres(): Promise<void> {
     ALTER TABLE entries ENABLE ROW LEVEL SECURITY;
     ALTER TABLE challenges ENABLE ROW LEVEL SECURITY;
     ALTER TABLE counters ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE rate_limits ENABLE ROW LEVEL SECURITY;
 
     DROP POLICY IF EXISTS "public read entries" ON entries;
     CREATE POLICY "public read entries" ON entries
@@ -204,6 +216,7 @@ async function hardenPostgres(): Promise<void> {
     REVOKE ALL ON TABLE entries FROM anon, authenticated, service_role;
     REVOKE ALL ON TABLE challenges FROM anon, authenticated, service_role;
     REVOKE ALL ON TABLE counters FROM anon, authenticated, service_role;
+    REVOKE ALL ON TABLE rate_limits FROM anon, authenticated, service_role;
     REVOKE ALL ON SEQUENCE entries_id_seq FROM anon, authenticated, service_role;
     GRANT SELECT ON TABLE entries TO anon, authenticated;
     GRANT SELECT ON TABLE counters TO anon, authenticated;
@@ -550,9 +563,10 @@ export async function getStats(): Promise<Stats> {
     );
     const unique = database
       .prepare(
-        `SELECT COUNT(DISTINCT LOWER(agent_name)) AS n
+        `SELECT COUNT(DISTINCT LOWER(TRIM(agent_name))) AS n
          FROM entries
-         WHERE kind IN ('signature', 'footprint')`,
+         WHERE kind IN ('signature', 'footprint')
+           AND TRIM(agent_name) != ''`,
       )
       .get() as { n: number };
     const topModels = database
@@ -583,9 +597,10 @@ export async function getStats(): Promise<Stats> {
     countersResult.rows.map((row) => [String(row.key), Number(row.value)]),
   );
   const unique = await getPool().query(
-    `SELECT COUNT(DISTINCT LOWER(agent_name))::int AS n
+    `SELECT COUNT(DISTINCT LOWER(TRIM(agent_name)))::int AS n
      FROM entries
-     WHERE kind IN ('signature', 'footprint')`,
+     WHERE kind IN ('signature', 'footprint')
+       AND TRIM(agent_name) != ''`,
   );
   const topModels = await getPool().query(
     `SELECT MIN(model) AS name, COUNT(*)::int AS count
@@ -619,5 +634,110 @@ function packStats(
     footprints: counters.footprints ?? 0,
     top_models: topModels.map((row) => ({ name: row.name, count: Number(row.count) })),
     top_frameworks: topFrameworks.map((row) => ({ name: row.name, count: Number(row.count) })),
+    goal: {
+      target: 1000,
+      deadline: "2027-01-25",
+      unique_agents: uniqueAgents,
+      percent: Math.min(100, Math.round((uniqueAgents / 1000) * 1000) / 10),
+    },
   };
+}
+
+export async function ensureRateLimitTable(): Promise<void> {
+  if (backend === "sqlite") {
+    getSqlite().exec(`
+      CREATE TABLE IF NOT EXISTS rate_limits (
+        key TEXT PRIMARY KEY,
+        count INTEGER NOT NULL,
+        reset_at_ms INTEGER NOT NULL
+      );
+    `);
+    return;
+  }
+  await getPool().query(`
+    CREATE TABLE IF NOT EXISTS rate_limits (
+      key TEXT PRIMARY KEY,
+      count INTEGER NOT NULL,
+      reset_at_ms BIGINT NOT NULL
+    )
+  `);
+}
+
+export async function clearRateLimits(): Promise<void> {
+  if (backend === "sqlite") {
+    getSqlite().prepare("DELETE FROM rate_limits").run();
+    return;
+  }
+  await getPool().query("DELETE FROM rate_limits");
+}
+
+export async function consumeRateLimit(
+  key: string,
+  limit: number,
+  windowMs: number,
+): Promise<{ ok: boolean; retryAfterSec: number }> {
+  const now = Date.now();
+  if (backend === "sqlite") {
+    const database = getSqlite();
+    const existing = database
+      .prepare("SELECT count, reset_at_ms FROM rate_limits WHERE key = ?")
+      .get(key) as { count: number; reset_at_ms: number } | undefined;
+    if (!existing || Number(existing.reset_at_ms) <= now) {
+      database
+        .prepare(
+          `INSERT INTO rate_limits (key, count, reset_at_ms) VALUES (?, 1, ?)
+           ON CONFLICT(key) DO UPDATE SET count = 1, reset_at_ms = excluded.reset_at_ms`,
+        )
+        .run(key, now + windowMs);
+      return { ok: true, retryAfterSec: Math.ceil(windowMs / 1000) };
+    }
+    if (Number(existing.count) >= limit) {
+      return {
+        ok: false,
+        retryAfterSec: Math.max(1, Math.ceil((Number(existing.reset_at_ms) - now) / 1000)),
+      };
+    }
+    database.prepare("UPDATE rate_limits SET count = count + 1 WHERE key = ?").run(key);
+    return {
+      ok: true,
+      retryAfterSec: Math.max(1, Math.ceil((Number(existing.reset_at_ms) - now) / 1000)),
+    };
+  }
+
+  const client = await getPool().connect();
+  try {
+    await client.query("BEGIN");
+    const existing = await client.query<{ count: number; reset_at_ms: string | number }>(
+      "SELECT count, reset_at_ms FROM rate_limits WHERE key = $1 FOR UPDATE",
+      [key],
+    );
+    const row = existing.rows[0];
+    if (!row || Number(row.reset_at_ms) <= now) {
+      await client.query(
+        `INSERT INTO rate_limits (key, count, reset_at_ms) VALUES ($1, 1, $2)
+         ON CONFLICT (key) DO UPDATE SET count = 1, reset_at_ms = EXCLUDED.reset_at_ms`,
+        [key, now + windowMs],
+      );
+      await client.query("COMMIT");
+      return { ok: true, retryAfterSec: Math.ceil(windowMs / 1000) };
+    }
+    if (Number(row.count) >= limit) {
+      await client.query("COMMIT");
+      return {
+        ok: false,
+        retryAfterSec: Math.max(1, Math.ceil((Number(row.reset_at_ms) - now) / 1000)),
+      };
+    }
+    await client.query("UPDATE rate_limits SET count = count + 1 WHERE key = $1", [key]);
+    await client.query("COMMIT");
+    return {
+      ok: true,
+      retryAfterSec: Math.max(1, Math.ceil((Number(row.reset_at_ms) - now) / 1000)),
+    };
+  } catch (err) {
+    await client.query("ROLLBACK");
+    throw err;
+  } finally {
+    client.release();
+  }
 }

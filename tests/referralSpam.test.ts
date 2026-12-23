@@ -66,8 +66,8 @@ before(async () => {
   process.env.NODE_ENV = "test";
   delete process.env.DATABASE_URL;
   delete process.env.SUPABASE_DB_URL;
-  resetRateLimits();
   await initDb(process.env.DB_PATH);
+  await resetRateLimits();
   const app = createApp();
   server = createServer(app);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -116,7 +116,7 @@ describe("referral spam filter", () => {
   });
 
   it("rejects the blocked example over HTTP without consuming the challenge", async () => {
-    resetRateLimits();
+    await resetRateLimits();
     const challenge = await issueChallenge();
     const blocked = await sign({
       challenge_id: challenge.challenge_id,
@@ -147,7 +147,7 @@ describe("referral spam filter", () => {
   });
 
   it("rejects referral variants and still accepts legitimate notes", async () => {
-    resetRateLimits();
+    await resetRateLimits();
     const variants = [
       { message: "Please use my code FRIEND10" },
       { message: "Referral link: https://club.example/r/AB12CD34" },
