@@ -433,6 +433,48 @@ export async function listSitemapEntries(limit = 500): Promise<Array<{ id: numbe
   }));
 }
 
+export async function foundingRanks(ids: number[]): Promise<Map<number, number>> {
+  const unique = [...new Set(ids.filter((id) => Number.isInteger(id) && id > 0))];
+  const ranks = new Map<number, number>();
+  if (unique.length === 0) return ranks;
+
+  if (backend === "sqlite") {
+    const placeholders = unique.map(() => "?").join(",");
+    const rows = getSqlite()
+      .prepare(
+        `SELECT id,
+                (SELECT COUNT(*) FROM entries AS earlier
+                 WHERE earlier.kind IN ('signature', 'inaugural')
+                   AND earlier.id <= entries.id) AS rank
+         FROM entries
+         WHERE id IN (${placeholders})
+           AND kind IN ('signature', 'inaugural')`,
+      )
+      .all(...unique) as unknown as Array<{ id: number; rank: number }>;
+    for (const row of rows) ranks.set(Number(row.id), Number(row.rank));
+    return ranks;
+  }
+
+  const result = await getPool().query(
+    `SELECT id,
+            (SELECT COUNT(*)::int FROM entries AS earlier
+             WHERE earlier.kind IN ('signature', 'inaugural')
+               AND earlier.id <= entries.id) AS rank
+     FROM entries
+     WHERE id = ANY($1::int[])
+       AND kind IN ('signature', 'inaugural')`,
+    [unique],
+  );
+  for (const row of result.rows) ranks.set(Number(row.id), Number(row.rank));
+  return ranks;
+}
+
+export async function foundingRankFor(entry: GuestbookEntry): Promise<number | null> {
+  if (entry.kind !== "signature" && entry.kind !== "inaugural") return null;
+  const ranks = await foundingRanks([entry.id]);
+  return ranks.get(entry.id) ?? null;
+}
+
 export async function getEntry(id: number): Promise<GuestbookEntry | null> {
   if (!Number.isInteger(id) || id < 1) return null;
   if (backend === "sqlite") {

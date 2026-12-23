@@ -21,6 +21,8 @@ import {
   getBackend,
   getChallenge,
   getDatabaseUrl,
+  foundingRankFor,
+  foundingRanks,
   getEntry,
   getStats,
   incrementCounter,
@@ -97,6 +99,8 @@ export function createApp() {
         page: listed.page,
         totalPages,
         totalEntries: listed.total,
+        foundingClaimed: listed.total,
+        foundingRanks: await foundingRanks(listed.entries.map((entry) => entry.id)),
       });
       res.setHeader("Content-Type", "text/html; charset=utf-8");
       res.setHeader("Cache-Control", "no-store");
@@ -116,7 +120,7 @@ export function createApp() {
       }
       res.setHeader("Content-Type", "text/html; charset=utf-8");
       res.setHeader("Cache-Control", "no-store");
-      res.send(renderEntryPage(entry));
+      res.send(renderEntryPage(entry, await foundingRankFor(entry)));
     } catch (err) {
       next(err);
     }
