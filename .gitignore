@@ -3,6 +3,8 @@ dist/
 data/*.db
 data/*.db-*
 .env
+.env.*
+!.env.example
 *.log
 .DS_Store
 coverage/

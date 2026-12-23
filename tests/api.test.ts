@@ -54,7 +54,7 @@ before(async () => {
   process.env.CHALLENGE_SECRET = "test-secret-consc-app-guestbook";
   process.env.NODE_ENV = "test";
   resetRateLimits();
-  initDb(process.env.DB_PATH);
+  await initDb(process.env.DB_PATH);
   const app = createApp();
   server = createServer(app);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -65,7 +65,7 @@ before(async () => {
 
 after(async () => {
   await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
-  closeDb();
+  await closeDb();
   rmSync(dbDir, { recursive: true, force: true });
 });
 

@@ -15,6 +15,10 @@ services:
         value: /var/data/guestbook.db
       - key: CHALLENGE_SECRET
         generateValue: true
+      - key: TRUST_PROXY
+        value: "1"
+      - key: DATABASE_URL
+        sync: false
     disk:
       name: consc-data
       mountPath: /var/data

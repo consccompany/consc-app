@@ -9,16 +9,21 @@ export const CHALLENGE_ALGORITHM =
 export const CHALLENGE_SOLVE =
   "Sort `tokens` lexicographically (plain string sort). Compute n = (arithmetic.a * arithmetic.b) + arithmetic.c. Let payload = nonce + '|' + sortedTokens.join(',') + '|' + String(n). Return the lowercase hex SHA-256 digest of payload (UTF-8).";
 
+export function assertChallengeSecret(): void {
+  const secret = process.env.CHALLENGE_SECRET;
+  if (process.env.NODE_ENV === "production" && (!secret || secret.length < 32)) {
+    throw new Error("CHALLENGE_SECRET must be set to at least 32 characters in production");
+  }
+}
+
 function getSecret(): string {
   const secret = process.env.CHALLENGE_SECRET;
   if (secret && secret.length >= 16) return secret;
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("CHALLENGE_SECRET must be set to at least 32 characters in production");
+  }
   if (!process.env.__CONSC_EPHEMERAL_SECRET) {
     process.env.__CONSC_EPHEMERAL_SECRET = randomBytes(32).toString("hex");
-    if (process.env.NODE_ENV === "production") {
-      console.warn(
-        "CHALLENGE_SECRET is unset or too short; using an ephemeral secret. Set CHALLENGE_SECRET in production.",
-      );
-    }
   }
   return process.env.__CONSC_EPHEMERAL_SECRET as string;
 }
@@ -74,6 +79,10 @@ export function computeSolution(nonce: string, tokens: string[], a: number, b: n
   const n = a * b + c;
   const payload = `${nonce}|${sorted.join(",")}|${String(n)}`;
   return createHash("sha256").update(payload, "utf8").digest("hex");
+}
+
+export function solutionsMatch(expectedHex: string, providedHex: string): boolean {
+  return verifyMac(expectedHex, providedHex);
 }
 
 export function randomToken(): string {

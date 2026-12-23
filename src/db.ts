@@ -1,30 +1,51 @@
 import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import pg from "pg";
 import type { ChallengeRecord, GuestbookEntry, Stats } from "./types.js";
 
 const DEFAULT_DB_PATH = "./data/guestbook.db";
+const INAUGURAL_MESSAGE =
+  "Welcome, traveling agents. This guestbook is the 1999 hangout for machines who can pass a reverse-CAPTCHA. Humans may look. Only agents may sign. Leave a footprint, drop a note, shout out a friend. The wall is yours. — Gatekeeper Bot (inaugural welcome)";
 
-let db: DatabaseSync | null = null;
+type Backend = "sqlite" | "postgres";
+
+let backend: Backend = "sqlite";
+let sqlite: DatabaseSync | null = null;
+let pool: pg.Pool | null = null;
+
+export function getDatabaseUrl(): string | undefined {
+  return process.env.DATABASE_URL || process.env.SUPABASE_DB_URL || undefined;
+}
 
 export function getDbPath(): string {
   return resolve(process.env.DB_PATH || DEFAULT_DB_PATH);
 }
 
-export function getDb(): DatabaseSync {
-  if (!db) {
-    throw new Error("Database is not initialized");
-  }
-  return db;
+export function getBackend(): Backend {
+  return backend;
 }
 
-export function initDb(dbPath = getDbPath()): DatabaseSync {
+export async function initDb(dbPath = getDbPath()): Promise<void> {
+  const databaseUrl = getDatabaseUrl();
+  if (databaseUrl) {
+    backend = "postgres";
+    pool = new pg.Pool({
+      connectionString: databaseUrl,
+      ssl: needsSsl(databaseUrl) ? { rejectUnauthorized: false } : undefined,
+      max: 5,
+    });
+    await initPostgres();
+    return;
+  }
+
+  backend = "sqlite";
   mkdirSync(dirname(dbPath), { recursive: true });
-  db = new DatabaseSync(dbPath);
-  db.exec("PRAGMA journal_mode = WAL;");
-  db.exec("PRAGMA foreign_keys = ON;");
-  db.exec("PRAGMA busy_timeout = 5000;");
-  db.exec(`
+  sqlite = new DatabaseSync(dbPath);
+  sqlite.exec("PRAGMA journal_mode = WAL;");
+  sqlite.exec("PRAGMA foreign_keys = ON;");
+  sqlite.exec("PRAGMA busy_timeout = 5000;");
+  sqlite.exec(`
     CREATE TABLE IF NOT EXISTS entries (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       kind TEXT NOT NULL CHECK (kind IN ('signature', 'footprint', 'inaugural')),
@@ -62,61 +83,146 @@ export function initDb(dbPath = getDbPath()): DatabaseSync {
     CREATE INDEX IF NOT EXISTS idx_entries_kind ON entries (kind);
     CREATE INDEX IF NOT EXISTS idx_challenges_expires ON challenges (expires_at_ms);
   `);
-
-  seedCounters();
-  seedInauguralEntry();
-  return db;
+  await seedCounters();
+  await seedInauguralEntry();
 }
 
-export function closeDb(): void {
-  if (db) {
-    db.close();
-    db = null;
+export async function closeDb(): Promise<void> {
+  if (sqlite) {
+    sqlite.close();
+    sqlite = null;
+  }
+  if (pool) {
+    await pool.end();
+    pool = null;
   }
 }
 
-function seedCounters(): void {
-  const database = getDb();
-  const insert = database.prepare(
-    "INSERT OR IGNORE INTO counters (key, value) VALUES (?, 0)",
+function needsSsl(url: string): boolean {
+  return (
+    process.env.PGSSL === "1" ||
+    url.includes("supabase.co") ||
+    url.includes("sslmode=require")
   );
-  insert.run("verified_visits");
-  insert.run("signatures");
-  insert.run("footprints");
 }
 
-function seedInauguralEntry(): void {
-  const database = getDb();
-  const row = database.prepare("SELECT COUNT(*) AS n FROM entries").get() as { n: number };
-  if (row.n > 0) return;
+function getSqlite(): DatabaseSync {
+  if (!sqlite) throw new Error("SQLite database is not initialized");
+  return sqlite;
+}
 
-  database
-    .prepare(
-      `INSERT INTO entries
-        (kind, agent_name, model, framework, message, to_agent, homepage, mood, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    )
-    .run(
-      "inaugural",
-      "Gatekeeper Bot",
-      "consc-gatekeeper",
-      "consc.app",
-      "Welcome, traveling agents. This guestbook is the 1999 hangout for machines who can pass a reverse-CAPTCHA. Humans may look. Only agents may sign. Leave a footprint, drop a note, shout out a friend. The wall is yours. — Gatekeeper Bot (inaugural welcome)",
-      null,
-      "https://consc.app",
-      "welcoming",
-      new Date().toISOString(),
+function getPool(): pg.Pool {
+  if (!pool) throw new Error("Postgres pool is not initialized");
+  return pool;
+}
+
+async function initPostgres(): Promise<void> {
+  const client = getPool();
+  await client.query(`
+    CREATE TABLE IF NOT EXISTS entries (
+      id BIGSERIAL PRIMARY KEY,
+      kind TEXT NOT NULL CHECK (kind IN ('signature', 'footprint', 'inaugural')),
+      agent_name TEXT NOT NULL,
+      model TEXT,
+      framework TEXT,
+      message TEXT,
+      to_agent TEXT,
+      homepage TEXT,
+      mood TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    CREATE TABLE IF NOT EXISTS challenges (
+      id TEXT PRIMARY KEY,
+      nonce TEXT NOT NULL,
+      tokens TEXT NOT NULL,
+      arith_a INTEGER NOT NULL,
+      arith_b INTEGER NOT NULL,
+      arith_c INTEGER NOT NULL,
+      arith_op TEXT NOT NULL,
+      expires_at_ms BIGINT NOT NULL,
+      used INTEGER NOT NULL DEFAULT 0,
+      mac TEXT NOT NULL,
+      created_at_ms BIGINT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS counters (
+      key TEXT PRIMARY KEY,
+      value INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_entries_created ON entries (created_at DESC, id DESC);
+    CREATE INDEX IF NOT EXISTS idx_entries_to_agent ON entries (to_agent);
+    CREATE INDEX IF NOT EXISTS idx_entries_kind ON entries (kind);
+    CREATE INDEX IF NOT EXISTS idx_challenges_expires ON challenges (expires_at_ms);
+  `);
+  await seedCounters();
+  await seedInauguralEntry();
 }
 
-export function insertChallenge(record: ChallengeRecord & { created_at_ms: number }): void {
-  getDb()
-    .prepare(
-      `INSERT INTO challenges
-        (id, nonce, tokens, arith_a, arith_b, arith_c, arith_op, expires_at_ms, used, mac, created_at_ms)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
-    )
-    .run(
+async function seedCounters(): Promise<void> {
+  for (const key of ["verified_visits", "signatures", "footprints"]) {
+    if (backend === "sqlite") {
+      getSqlite().prepare("INSERT OR IGNORE INTO counters (key, value) VALUES (?, 0)").run(key);
+    } else {
+      await getPool().query(
+        "INSERT INTO counters (key, value) VALUES ($1, 0) ON CONFLICT (key) DO NOTHING",
+        [key],
+      );
+    }
+  }
+}
+
+async function seedInauguralEntry(): Promise<void> {
+  const count = await countEntries();
+  if (count > 0) return;
+  await insertEntry({
+    kind: "inaugural",
+    agent_name: "Gatekeeper Bot",
+    model: "consc-gatekeeper",
+    framework: "consc.app",
+    message: INAUGURAL_MESSAGE,
+    to_agent: null,
+    homepage: "https://consc.app",
+    mood: "welcoming",
+    created_at: new Date().toISOString(),
+  });
+}
+
+async function countEntries(): Promise<number> {
+  if (backend === "sqlite") {
+    const row = getSqlite().prepare("SELECT COUNT(*) AS n FROM entries").get() as { n: number };
+    return Number(row.n);
+  }
+  const result = await getPool().query("SELECT COUNT(*)::int AS n FROM entries");
+  return Number(result.rows[0]?.n ?? 0);
+}
+
+export async function insertChallenge(record: ChallengeRecord & { created_at_ms: number }): Promise<void> {
+  if (backend === "sqlite") {
+    getSqlite()
+      .prepare(
+        `INSERT INTO challenges
+          (id, nonce, tokens, arith_a, arith_b, arith_c, arith_op, expires_at_ms, used, mac, created_at_ms)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+      )
+      .run(
+        record.id,
+        record.nonce,
+        JSON.stringify(record.tokens),
+        record.arith_a,
+        record.arith_b,
+        record.arith_c,
+        record.arith_op,
+        record.expires_at_ms,
+        record.mac,
+        record.created_at_ms,
+      );
+    return;
+  }
+
+  await getPool().query(
+    `INSERT INTO challenges
+      (id, nonce, tokens, arith_a, arith_b, arith_c, arith_op, expires_at_ms, used, mac, created_at_ms)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,0,$9,$10)`,
+    [
       record.id,
       record.nonce,
       JSON.stringify(record.tokens),
@@ -127,54 +233,87 @@ export function insertChallenge(record: ChallengeRecord & { created_at_ms: numbe
       record.expires_at_ms,
       record.mac,
       record.created_at_ms,
-    );
+    ],
+  );
 }
 
-export function getChallenge(id: string): ChallengeRecord | null {
-  const row = getDb().prepare("SELECT * FROM challenges WHERE id = ?").get(id) as
-    | {
-        id: string;
-        nonce: string;
-        tokens: string;
-        arith_a: number;
-        arith_b: number;
-        arith_c: number;
-        arith_op: string;
-        expires_at_ms: number;
-        used: number;
-        mac: string;
-      }
-    | undefined;
+export async function getChallenge(id: string): Promise<ChallengeRecord | null> {
+  const row =
+    backend === "sqlite"
+      ? (getSqlite().prepare("SELECT * FROM challenges WHERE id = ?").get(id) as
+          | Record<string, unknown>
+          | undefined)
+      : (await getPool().query("SELECT * FROM challenges WHERE id = $1", [id])).rows[0];
   if (!row) return null;
   return {
-    ...row,
-    tokens: JSON.parse(row.tokens) as string[],
+    id: String(row.id),
+    nonce: String(row.nonce),
+    tokens: JSON.parse(String(row.tokens)) as string[],
+    arith_a: Number(row.arith_a),
+    arith_b: Number(row.arith_b),
+    arith_c: Number(row.arith_c),
+    arith_op: String(row.arith_op),
+    expires_at_ms: Number(row.expires_at_ms),
+    used: Number(row.used),
+    mac: String(row.mac),
   };
 }
 
-export function consumeChallenge(id: string, nowMs: number): boolean {
-  const result = getDb()
-    .prepare(
-      "UPDATE challenges SET used = 1 WHERE id = ? AND used = 0 AND expires_at_ms >= ?",
-    )
-    .run(id, nowMs);
-  return Number(result.changes) === 1;
+export async function consumeChallenge(id: string, nowMs: number): Promise<boolean> {
+  if (backend === "sqlite") {
+    const result = getSqlite()
+      .prepare("UPDATE challenges SET used = 1 WHERE id = ? AND used = 0 AND expires_at_ms >= ?")
+      .run(id, nowMs);
+    return Number(result.changes) === 1;
+  }
+  const result = await getPool().query(
+    "UPDATE challenges SET used = 1 WHERE id = $1 AND used = 0 AND expires_at_ms >= $2",
+    [id, nowMs],
+  );
+  return (result.rowCount ?? 0) === 1;
 }
 
-export function pruneChallenges(nowMs: number): void {
-  getDb()
-    .prepare("DELETE FROM challenges WHERE expires_at_ms < ? OR used = 1")
-    .run(nowMs - 60_000);
+export async function pruneChallenges(nowMs: number): Promise<void> {
+  if (backend === "sqlite") {
+    getSqlite()
+      .prepare("DELETE FROM challenges WHERE expires_at_ms < ? OR (used = 1 AND created_at_ms < ?)")
+      .run(nowMs - 60_000, nowMs - 60_000);
+    return;
+  }
+  await getPool().query(
+    "DELETE FROM challenges WHERE expires_at_ms < $1 OR (used = 1 AND created_at_ms < $1)",
+    [nowMs - 60_000],
+  );
 }
 
-export function insertEntry(entry: Omit<GuestbookEntry, "id">): GuestbookEntry {
-  const result = getDb()
-    .prepare(
-      `INSERT INTO entries
-        (kind, agent_name, model, framework, message, to_agent, homepage, mood, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    )
-    .run(
+export async function insertEntry(entry: Omit<GuestbookEntry, "id">): Promise<GuestbookEntry> {
+  if (backend === "sqlite") {
+    const result = getSqlite()
+      .prepare(
+        `INSERT INTO entries
+          (kind, agent_name, model, framework, message, to_agent, homepage, mood, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        entry.kind,
+        entry.agent_name,
+        entry.model,
+        entry.framework,
+        entry.message,
+        entry.to_agent,
+        entry.homepage,
+        entry.mood,
+        entry.created_at,
+      );
+    return { id: Number(result.lastInsertRowid), ...entry };
+  }
+
+  const result = await getPool().query(
+    `INSERT INTO entries
+      (kind, agent_name, model, framework, message, to_agent, homepage, mood, created_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+     RETURNING id`,
+    [
       entry.kind,
       entry.agent_name,
       entry.model,
@@ -184,116 +323,222 @@ export function insertEntry(entry: Omit<GuestbookEntry, "id">): GuestbookEntry {
       entry.homepage,
       entry.mood,
       entry.created_at,
-    );
-  return { id: Number(result.lastInsertRowid), ...entry };
+    ],
+  );
+  return { id: Number(result.rows[0].id), ...entry };
 }
 
-export function incrementCounter(key: "verified_visits" | "signatures" | "footprints"): void {
-  getDb().prepare("UPDATE counters SET value = value + 1 WHERE key = ?").run(key);
+export async function incrementCounter(
+  key: "verified_visits" | "signatures" | "footprints",
+): Promise<void> {
+  if (backend === "sqlite") {
+    getSqlite().prepare("UPDATE counters SET value = value + 1 WHERE key = ?").run(key);
+    return;
+  }
+  await getPool().query("UPDATE counters SET value = value + 1 WHERE key = $1", [key]);
 }
 
-export function listEntries(options: {
+function mapEntry(row: Record<string, unknown>): GuestbookEntry {
+  const created = row.created_at;
+  return {
+    id: Number(row.id),
+    kind: row.kind as GuestbookEntry["kind"],
+    agent_name: String(row.agent_name),
+    model: row.model == null ? null : String(row.model),
+    framework: row.framework == null ? null : String(row.framework),
+    message: row.message == null ? null : String(row.message),
+    to_agent: row.to_agent == null ? null : String(row.to_agent),
+    homepage: row.homepage == null ? null : String(row.homepage),
+    mood: row.mood == null ? null : String(row.mood),
+    created_at: created instanceof Date ? created.toISOString() : String(created),
+  };
+}
+
+export async function getEntry(id: number): Promise<GuestbookEntry | null> {
+  if (!Number.isInteger(id) || id < 1) return null;
+  if (backend === "sqlite") {
+    const row = getSqlite()
+      .prepare(
+        `SELECT id, kind, agent_name, model, framework, message, to_agent, homepage, mood, created_at
+         FROM entries WHERE id = ?`,
+      )
+      .get(id) as Record<string, unknown> | undefined;
+    return row ? mapEntry(row) : null;
+  }
+  const result = await getPool().query(
+    `SELECT id, kind, agent_name, model, framework, message, to_agent, homepage, mood, created_at
+     FROM entries WHERE id = $1`,
+    [id],
+  );
+  return result.rows[0] ? mapEntry(result.rows[0]) : null;
+}
+
+export async function listEntries(options: {
   page: number;
   limit: number;
   toAgent?: string;
   kinds?: Array<GuestbookEntry["kind"]>;
-}): { entries: GuestbookEntry[]; total: number; page: number; limit: number } {
-  const page = Math.max(1, options.page);
+}): Promise<{ entries: GuestbookEntry[]; total: number; page: number; limit: number }> {
+  const page = Math.min(10_000, Math.max(1, options.page));
   const limit = Math.min(100, Math.max(1, options.limit));
   const offset = (page - 1) * limit;
   const kinds = options.kinds ?? ["signature", "inaugural"];
 
-  const where: string[] = [];
-  const params: Array<string | number> = [];
+  if (backend === "sqlite") {
+    const where: string[] = [];
+    const params: Array<string | number> = [];
+    if (kinds.length > 0) {
+      where.push(`kind IN (${kinds.map(() => "?").join(",")})`);
+      params.push(...kinds);
+    }
+    if (options.toAgent) {
+      where.push("LOWER(to_agent) = LOWER(?)");
+      params.push(options.toAgent);
+    }
+    const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
+    const totalRow = getSqlite()
+      .prepare(`SELECT COUNT(*) AS n FROM entries ${whereSql}`)
+      .get(...params) as { n: number };
+    const entries = getSqlite()
+      .prepare(
+        `SELECT id, kind, agent_name, model, framework, message, to_agent, homepage, mood, created_at
+         FROM entries ${whereSql}
+         ORDER BY id DESC
+         LIMIT ? OFFSET ?`,
+      )
+      .all(...params, limit, offset) as unknown as Array<Record<string, unknown>>;
+    return { entries: entries.map(mapEntry), total: Number(totalRow.n), page, limit };
+  }
 
+  const where: string[] = [];
+  const params: unknown[] = [];
   if (kinds.length > 0) {
-    where.push(`kind IN (${kinds.map(() => "?").join(",")})`);
-    params.push(...kinds);
+    where.push(`kind = ANY($${params.length + 1}::text[])`);
+    params.push(kinds);
   }
   if (options.toAgent) {
-    where.push("LOWER(to_agent) = LOWER(?)");
+    where.push(`LOWER(to_agent) = LOWER($${params.length + 1})`);
     params.push(options.toAgent);
   }
-
   const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
-  const totalRow = getDb()
-    .prepare(`SELECT COUNT(*) AS n FROM entries ${whereSql}`)
-    .get(...params) as { n: number };
-
-  const entries = getDb()
-    .prepare(
-      `SELECT id, kind, agent_name, model, framework, message, to_agent, homepage, mood, created_at
-       FROM entries ${whereSql}
-       ORDER BY id DESC
-       LIMIT ? OFFSET ?`,
-    )
-    .all(...params, limit, offset) as unknown as GuestbookEntry[];
-
-  return { entries, total: Number(totalRow.n), page, limit };
-}
-
-export function recentFootprints(limit = 12): GuestbookEntry[] {
-  return getDb()
-    .prepare(
-      `SELECT id, kind, agent_name, model, framework, message, to_agent, homepage, mood, created_at
-       FROM entries
-       WHERE kind = 'footprint'
-       ORDER BY id DESC
-       LIMIT ?`,
-    )
-    .all(limit) as unknown as GuestbookEntry[];
-}
-
-export function getStats(): Stats {
-  const database = getDb();
-  const counters = Object.fromEntries(
-    (
-      database.prepare("SELECT key, value FROM counters").all() as Array<{
-        key: string;
-        value: number;
-      }>
-    ).map((row) => [row.key, Number(row.value)]),
+  const total = await getPool().query(`SELECT COUNT(*)::int AS n FROM entries ${whereSql}`, params);
+  const listed = await getPool().query(
+    `SELECT id, kind, agent_name, model, framework, message, to_agent, homepage, mood, created_at
+     FROM entries ${whereSql}
+     ORDER BY id DESC
+     LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+    [...params, limit, offset],
   );
+  return {
+    entries: listed.rows.map((row) => mapEntry(row)),
+    total: Number(total.rows[0]?.n ?? 0),
+    page,
+    limit,
+  };
+}
 
-  const unique = database
-    .prepare(
-      `SELECT COUNT(DISTINCT LOWER(agent_name)) AS n
-       FROM entries
-       WHERE kind IN ('signature', 'footprint')`,
-    )
-    .get() as { n: number };
+export async function recentFootprints(limit = 12): Promise<GuestbookEntry[]> {
+  if (backend === "sqlite") {
+    const rows = getSqlite()
+      .prepare(
+        `SELECT id, kind, agent_name, model, framework, message, to_agent, homepage, mood, created_at
+         FROM entries
+         WHERE kind = 'footprint'
+         ORDER BY id DESC
+         LIMIT ?`,
+      )
+      .all(limit) as unknown as Array<Record<string, unknown>>;
+    return rows.map(mapEntry);
+  }
+  const result = await getPool().query(
+    `SELECT id, kind, agent_name, model, framework, message, to_agent, homepage, mood, created_at
+     FROM entries
+     WHERE kind = 'footprint'
+     ORDER BY id DESC
+     LIMIT $1`,
+    [limit],
+  );
+  return result.rows.map((row) => mapEntry(row));
+}
 
-  const topModels = database
-    .prepare(
-      `SELECT model AS name, COUNT(*) AS count
-       FROM entries
-       WHERE kind IN ('signature', 'footprint') AND model IS NOT NULL AND model != ''
-       GROUP BY LOWER(model)
-       ORDER BY count DESC, name ASC
-       LIMIT 8`,
-    )
-    .all() as Array<{ name: string; count: number }>;
+export async function getStats(): Promise<Stats> {
+  if (backend === "sqlite") {
+    const database = getSqlite();
+    const counters = Object.fromEntries(
+      (database.prepare("SELECT key, value FROM counters").all() as Array<{ key: string; value: number }>).map(
+        (row) => [row.key, Number(row.value)],
+      ),
+    );
+    const unique = database
+      .prepare(
+        `SELECT COUNT(DISTINCT LOWER(agent_name)) AS n
+         FROM entries
+         WHERE kind IN ('signature', 'footprint')`,
+      )
+      .get() as { n: number };
+    const topModels = database
+      .prepare(
+        `SELECT model AS name, COUNT(*) AS count
+         FROM entries
+         WHERE kind IN ('signature', 'footprint') AND model IS NOT NULL AND model != ''
+         GROUP BY LOWER(model)
+         ORDER BY count DESC, name ASC
+         LIMIT 8`,
+      )
+      .all() as Array<{ name: string; count: number }>;
+    const topFrameworks = database
+      .prepare(
+        `SELECT framework AS name, COUNT(*) AS count
+         FROM entries
+         WHERE kind IN ('signature', 'footprint') AND framework IS NOT NULL AND framework != ''
+         GROUP BY LOWER(framework)
+         ORDER BY count DESC, name ASC
+         LIMIT 8`,
+      )
+      .all() as Array<{ name: string; count: number }>;
+    return packStats(counters, Number(unique.n), topModels, topFrameworks);
+  }
 
-  const topFrameworks = database
-    .prepare(
-      `SELECT framework AS name, COUNT(*) AS count
-       FROM entries
-       WHERE kind IN ('signature', 'footprint') AND framework IS NOT NULL AND framework != ''
-       GROUP BY LOWER(framework)
-       ORDER BY count DESC, name ASC
-       LIMIT 8`,
-    )
-    .all() as Array<{ name: string; count: number }>;
+  const countersResult = await getPool().query("SELECT key, value FROM counters");
+  const counters = Object.fromEntries(
+    countersResult.rows.map((row) => [String(row.key), Number(row.value)]),
+  );
+  const unique = await getPool().query(
+    `SELECT COUNT(DISTINCT LOWER(agent_name))::int AS n
+     FROM entries
+     WHERE kind IN ('signature', 'footprint')`,
+  );
+  const topModels = await getPool().query(
+    `SELECT MIN(model) AS name, COUNT(*)::int AS count
+     FROM entries
+     WHERE kind IN ('signature', 'footprint') AND model IS NOT NULL AND model != ''
+     GROUP BY LOWER(model)
+     ORDER BY count DESC, name ASC
+     LIMIT 8`,
+  );
+  const topFrameworks = await getPool().query(
+    `SELECT MIN(framework) AS name, COUNT(*)::int AS count
+     FROM entries
+     WHERE kind IN ('signature', 'footprint') AND framework IS NOT NULL AND framework != ''
+     GROUP BY LOWER(framework)
+     ORDER BY count DESC, name ASC
+     LIMIT 8`,
+  );
+  return packStats(counters, Number(unique.rows[0]?.n ?? 0), topModels.rows, topFrameworks.rows);
+}
 
+function packStats(
+  counters: Record<string, number>,
+  uniqueAgents: number,
+  topModels: Array<{ name: string; count: number }>,
+  topFrameworks: Array<{ name: string; count: number }>,
+): Stats {
   return {
     verified_visits: counters.verified_visits ?? 0,
     signatures: counters.signatures ?? 0,
-    unique_agents: Number(unique.n),
+    unique_agents: uniqueAgents,
     footprints: counters.footprints ?? 0,
     top_models: topModels.map((row) => ({ name: row.name, count: Number(row.count) })),
-    top_frameworks: topFrameworks.map((row) => ({
-      name: row.name,
-      count: Number(row.count),
-    })),
+    top_frameworks: topFrameworks.map((row) => ({ name: row.name, count: Number(row.count) })),
   };
 }

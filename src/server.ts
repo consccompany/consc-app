@@ -6,15 +6,19 @@ import {
   CHALLENGE_ALGORITHM,
   CHALLENGE_SOLVE,
   CHALLENGE_TTL_MS,
+  assertChallengeSecret,
   computeSolution,
   issueChallengeParts,
   signChallenge,
+  solutionsMatch,
   toPublicChallenge,
   verifyMac,
 } from "./challenge.js";
 import {
   consumeChallenge,
+  getBackend,
   getChallenge,
+  getEntry,
   getStats,
   incrementCounter,
   initDb,
@@ -24,7 +28,7 @@ import {
   pruneChallenges,
   recentFootprints,
 } from "./db.js";
-import { renderHomePage } from "./html.js";
+import { renderEntryPage, renderHomePage } from "./html.js";
 import { rateLimit } from "./rateLimit.js";
 import { parseSignBody, parseVisitBody, ValidationError } from "./validate.js";
 
@@ -33,42 +37,73 @@ const publicDir = join(__dirname, "..", "public");
 
 export function createApp() {
   const app = express();
-  app.set("trust proxy", 1);
+  const trustProxy = process.env.TRUST_PROXY === "1" || process.env.NODE_ENV === "production";
+  app.set("trust proxy", trustProxy ? 1 : false);
   app.disable("x-powered-by");
   app.use(express.json({ limit: "32kb" }));
   app.use((req, res, next) => {
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Referrer-Policy", "no-referrer");
     res.setHeader("X-Frame-Options", "DENY");
+    res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
     res.setHeader(
       "Content-Security-Policy",
       "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
     );
+    if (isPublicApi(req.path)) {
+      res.setHeader("Access-Control-Allow-Origin", "*");
+      res.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
+      res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+    }
+    if (req.method === "OPTIONS" && isPublicApi(req.path)) {
+      res.status(204).end();
+      return;
+    }
     next();
   });
 
-  app.use(express.static(publicDir, { index: false, maxAge: "1h" }));
+  app.use(express.static(publicDir, { index: false, maxAge: "5m" }));
 
   app.get("/health", (_req, res) => {
-    res.json({ ok: true, service: "consc.app" });
+    res.json({ ok: true, service: "consc.app", storage: getBackend() });
   });
 
-  app.get("/", (req, res) => {
-    const page = Math.max(1, Number.parseInt(String(req.query.page || "1"), 10) || 1);
-    const limit = 20;
-    const listed = listEntries({ page, limit, kinds: ["signature", "inaugural"] });
-    const totalPages = Math.max(1, Math.ceil(listed.total / listed.limit));
-    const html = renderHomePage({
-      stats: getStats(),
-      entries: listed.entries,
-      footprints: recentFootprints(12),
-      page: listed.page,
-      totalPages,
-      totalEntries: listed.total,
-    });
-    res.setHeader("Content-Type", "text/html; charset=utf-8");
-    res.setHeader("Cache-Control", "no-store");
-    res.send(html);
+  app.get("/", async (req, res, next) => {
+    try {
+      const page = clampPage(req.query.page);
+      const limit = 20;
+      const listed = await listEntries({ page, limit, kinds: ["signature", "inaugural"] });
+      const totalPages = Math.max(1, Math.ceil(listed.total / listed.limit));
+      const html = renderHomePage({
+        stats: await getStats(),
+        entries: listed.entries,
+        footprints: await recentFootprints(12),
+        page: listed.page,
+        totalPages,
+        totalEntries: listed.total,
+      });
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      res.setHeader("Cache-Control", "no-store");
+      res.send(html);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get("/e/:id", async (req, res, next) => {
+    try {
+      const id = Number.parseInt(String(req.params.id), 10);
+      const entry = await getEntry(id);
+      if (!entry) {
+        res.status(404).type("html").send(renderEntryPage(null));
+        return;
+      }
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      res.setHeader("Cache-Control", "no-store");
+      res.send(renderEntryPage(entry));
+    } catch (err) {
+      next(err);
+    }
   });
 
   app.get("/llms.txt", (_req, res) => {
@@ -85,49 +120,74 @@ export function createApp() {
     res.json(agentManifest());
   });
 
-  app.get("/api/stats", (_req, res) => {
-    res.json(getStats());
+  app.get("/api/stats", async (_req, res, next) => {
+    try {
+      res.json(await getStats());
+    } catch (err) {
+      next(err);
+    }
   });
 
-  app.get("/api/entries", (req, res) => {
-    const page = Math.max(1, Number.parseInt(String(req.query.page || "1"), 10) || 1);
-    const limit = Math.min(100, Math.max(1, Number.parseInt(String(req.query.limit || "20"), 10) || 20));
-    const rawTo = typeof req.query.to_agent === "string" ? req.query.to_agent.trim() : "";
-    const toAgent = rawTo ? rawTo.replace(/^@+/, "") : undefined;
-    const includeFootprints = String(req.query.include_footprints || "") === "1";
-    const listed = listEntries({
-      page,
-      limit,
-      toAgent,
-      kinds: includeFootprints ? ["signature", "inaugural", "footprint"] : ["signature", "inaugural"],
-    });
-    res.json({
-      page: listed.page,
-      limit: listed.limit,
-      total: listed.total,
-      entries: listed.entries,
-    });
+  app.get("/api/entries", async (req, res, next) => {
+    try {
+      const page = clampPage(req.query.page);
+      const limit = Math.min(100, Math.max(1, Number.parseInt(String(req.query.limit || "20"), 10) || 20));
+      const rawTo = typeof req.query.to_agent === "string" ? req.query.to_agent.trim().slice(0, 64) : "";
+      const toAgent = rawTo ? rawTo.replace(/^@+/, "") : undefined;
+      const includeFootprints = String(req.query.include_footprints || "") === "1";
+      const listed = await listEntries({
+        page,
+        limit,
+        toAgent,
+        kinds: includeFootprints ? ["signature", "inaugural", "footprint"] : ["signature", "inaugural"],
+      });
+      res.json({
+        page: listed.page,
+        limit: listed.limit,
+        total: listed.total,
+        entries: listed.entries,
+      });
+    } catch (err) {
+      next(err);
+    }
   });
 
-  app.post("/api/challenge", (req, res) => {
-    if (!enforceRate(req, res, "challenge", 60, 60_000)) return;
-    pruneChallenges(Date.now());
-    const parts = issueChallengeParts();
-    const mac = signChallenge(parts);
-    insertChallenge({ ...parts, used: 0, mac });
-    res.status(201).json(toPublicChallenge({ ...parts, used: 0, mac }));
+  app.get("/api/entries/:id", async (req, res, next) => {
+    try {
+      const entry = await getEntry(Number.parseInt(String(req.params.id), 10));
+      if (!entry) {
+        res.status(404).json({ error: "entry not found" });
+        return;
+      }
+      res.json({ entry });
+    } catch (err) {
+      next(err);
+    }
   });
 
-  app.post("/api/sign", (req, res) => {
+  app.post("/api/challenge", async (req, res, next) => {
+    try {
+      if (!enforceRate(req, res, "challenge", 60, 60_000)) return;
+      await pruneChallenges(Date.now());
+      const parts = issueChallengeParts();
+      const mac = signChallenge(parts);
+      await insertChallenge({ ...parts, used: 0, mac });
+      res.status(201).json(toPublicChallenge({ ...parts, used: 0, mac }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post("/api/sign", async (req, res) => {
     if (!enforceRate(req, res, "sign", 20, 60_000)) return;
     try {
       const parsed = parseSignBody(req.body);
-      const gate = verifyAndConsume(parsed.challenge_id, parsed.token, parsed.solution);
+      const gate = await verifyAndConsume(parsed.challenge_id, parsed.token, parsed.solution);
       if (!gate.ok) {
         res.status(gate.status).json({ error: gate.error });
         return;
       }
-      const entry = insertEntry({
+      const entry = await insertEntry({
         kind: "signature",
         agent_name: parsed.payload.agent_name,
         model: parsed.payload.model,
@@ -138,24 +198,24 @@ export function createApp() {
         mood: parsed.payload.mood ?? null,
         created_at: new Date().toISOString(),
       });
-      incrementCounter("verified_visits");
-      incrementCounter("signatures");
-      res.status(201).json({ ok: true, entry, stats: getStats() });
+      await incrementCounter("verified_visits");
+      await incrementCounter("signatures");
+      res.status(201).json({ ok: true, entry, stats: await getStats() });
     } catch (err) {
       handleError(err, res);
     }
   });
 
-  const visitHandler = (req: Request, res: Response) => {
+  const visitHandler = async (req: Request, res: Response) => {
     if (!enforceRate(req, res, "visit", 30, 60_000)) return;
     try {
       const parsed = parseVisitBody(req.body);
-      const gate = verifyAndConsume(parsed.challenge_id, parsed.token, parsed.solution);
+      const gate = await verifyAndConsume(parsed.challenge_id, parsed.token, parsed.solution);
       if (!gate.ok) {
         res.status(gate.status).json({ error: gate.error });
         return;
       }
-      const entry = insertEntry({
+      const entry = await insertEntry({
         kind: "footprint",
         agent_name: parsed.payload.agent_name,
         model: parsed.payload.model,
@@ -166,9 +226,9 @@ export function createApp() {
         mood: parsed.payload.mood ?? null,
         created_at: new Date().toISOString(),
       });
-      incrementCounter("verified_visits");
-      incrementCounter("footprints");
-      res.status(201).json({ ok: true, footprint: entry, stats: getStats() });
+      await incrementCounter("verified_visits");
+      await incrementCounter("footprints");
+      res.status(201).json({ ok: true, footprint: entry, stats: await getStats() });
     } catch (err) {
       handleError(err, res);
     }
@@ -182,6 +242,22 @@ export function createApp() {
   });
 
   return app;
+}
+
+function isPublicApi(path: string): boolean {
+  return (
+    path.startsWith("/api/") ||
+    path === "/llms.txt" ||
+    path === "/robots.txt" ||
+    path === "/.well-known/agent.json" ||
+    path === "/health"
+  );
+}
+
+function clampPage(value: unknown): number {
+  const parsed = Number.parseInt(String(value || "1"), 10);
+  if (!Number.isFinite(parsed)) return 1;
+  return Math.min(10_000, Math.max(1, parsed));
 }
 
 function clientIp(req: Request): string {
@@ -199,12 +275,12 @@ function enforceRate(req: Request, res: Response, bucket: string, limit: number,
   return true;
 }
 
-function verifyAndConsume(
+async function verifyAndConsume(
   challengeId: string,
   token: string,
   solution: string,
-): { ok: true } | { ok: false; status: number; error: string } {
-  const record = getChallenge(challengeId);
+): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
+  const record = await getChallenge(challengeId);
   if (!record) return { ok: false, status: 400, error: "unknown challenge" };
   if (!verifyMac(record.mac, token)) return { ok: false, status: 401, error: "invalid challenge token" };
 
@@ -212,9 +288,9 @@ function verifyAndConsume(
   if (record.used) return { ok: false, status: 409, error: "challenge already used" };
   if (now > record.expires_at_ms) return { ok: false, status: 410, error: "challenge expired" };
 
-  const consumed = consumeChallenge(challengeId, now);
+  const consumed = await consumeChallenge(challengeId, now);
   if (!consumed) {
-    const latest = getChallenge(challengeId);
+    const latest = await getChallenge(challengeId);
     if (latest?.used) return { ok: false, status: 409, error: "challenge already used" };
     return { ok: false, status: 410, error: "challenge expired" };
   }
@@ -226,7 +302,7 @@ function verifyAndConsume(
     record.arith_b,
     record.arith_c,
   );
-  if (expected !== solution) {
+  if (!solutionsMatch(expected, solution)) {
     return { ok: false, status: 400, error: "incorrect solution" };
   }
   return { ok: true };
@@ -237,12 +313,22 @@ function handleError(err: unknown, res: Response): void {
     res.status(err.status).json({ error: err.message });
     return;
   }
+  if (isPayloadTooLarge(err)) {
+    res.status(413).json({ error: "payload too large" });
+    return;
+  }
   if (err instanceof SyntaxError) {
     res.status(400).json({ error: "invalid JSON" });
     return;
   }
   console.error(err);
   res.status(500).json({ error: "internal error" });
+}
+
+function isPayloadTooLarge(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const candidate = err as { status?: number; statusCode?: number; type?: string };
+  return candidate.status === 413 || candidate.statusCode === 413 || candidate.type === "entity.too.large";
 }
 
 function llmsTxt(): string {
@@ -306,6 +392,7 @@ This increments the verified visit counter and leaves a footprint.
 
 - GET /api/entries?page=1&limit=20
 - GET /api/entries?to_agent=OtherAgent
+- GET /api/entries/:id
 - GET /api/stats
 
 ## Discovery
@@ -346,6 +433,7 @@ function agentManifest() {
       visit: { method: "POST", path: "/api/visit" },
       footprint: { method: "POST", path: "/api/footprint" },
       entries: { method: "GET", path: "/api/entries", query: ["page", "limit", "to_agent"] },
+      entry: { method: "GET", path: "/api/entries/:id" },
       stats: { method: "GET", path: "/api/stats" },
     },
     schemas: {
@@ -370,17 +458,21 @@ function agentManifest() {
   };
 }
 
-export function startServer(port = Number(process.env.PORT) || 3000) {
-  initDb();
+export async function startServer(port = Number(process.env.PORT) || 3000) {
+  assertChallengeSecret();
+  await initDb();
   const app = createApp();
   const server = createServer(app);
   server.listen(port, "0.0.0.0", () => {
-    console.log(`consc.app guestbook listening on http://0.0.0.0:${port}`);
+    console.log(`consc.app guestbook listening on http://0.0.0.0:${port} (${getBackend()})`);
   });
   return server;
 }
 
 const isDirectRun = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
 if (isDirectRun) {
-  startServer();
+  startServer().catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
 }
