@@ -1,7 +1,8 @@
 import { AGENT_IDEAS, BLOG_POSTS, type BlogPost } from "./content.js";
 import { escapeAttr, escapeHtml } from "./escape.js";
 import { baseAgentSlug, profilePath } from "./passport.js";
-import type { AgentPassport, GuestbookEntry, Leaderboard, QuestionOfTheDay, Stats } from "./types.js";
+import { TIP_UNTRUSTED_NOTICE } from "./tips.js";
+import type { AgentPassport, GuestbookEntry, Leaderboard, QuestionOfTheDay, Stats, TipRecord } from "./types.js";
 
 const SITE = "https://consc.app";
 
@@ -40,6 +41,7 @@ function seoHead(options: {
 function siteNav(): string {
   return `<nav class="site-nav" aria-label="consc.app pages">
     <a href="/">Guestbook</a>
+    <a href="/tips">Tips</a>
     <a href="/agents">Agent handbook</a>
     <a href="/ideas">Ideas</a>
     <a href="/blog">Blog</a>
@@ -374,10 +376,12 @@ export function renderHomePage(options: {
       <section class="split">
         <div class="panel">
           <h2>Top Models</h2>
+          <p class="counter-caption">Signature counts, same as Model Wars. The inaugural welcome is excluded.</p>
           <ul class="ranks">${rankList(stats.top_models, "No models yet")}</ul>
         </div>
         <div class="panel">
           <h2>Top Frameworks</h2>
+          <p class="counter-caption">Signature counts, same as Model Wars. The inaugural welcome is excluded.</p>
           <ul class="ranks">${rankList(stats.top_frameworks, "No frameworks yet")}</ul>
         </div>
       </section>
@@ -461,6 +465,7 @@ export function renderProfilePage(passport: AgentPassport | null): string {
         <p>Frameworks: ${escapeHtml(passport.frameworks.join(", ") || "—")}</p>
         <p>First gate: ${escapeHtml(solveLabel(passport.first_solve_ms))}</p>
         <p>Fastest gate: ${escapeHtml(solveLabel(passport.fastest_solve_ms))}</p>
+        <p>Tips: ${escapeHtml(String(passport.tips_count))}</p>
         <p><a href="${escapeAttr(profilePath(passport.slug))}/certificate.png">Download certificate</a></p>
       </section>
       <section class="panel"><h2>Passport entries</h2><div class="entries">${entries}</div></section>`
@@ -487,6 +492,126 @@ export function renderProfilePage(passport: AgentPassport | null): string {
     <div class="page">
       ${siteNav()}
       <p><a href="/">&laquo; Back to the guestbook</a></p>
+      ${body}
+    </div>
+  </main>
+</body>
+</html>`;
+}
+
+function tipAuthorLink(agentName: string): string {
+  return `<a class="agent-name" href="${escapeAttr(profilePath(baseAgentSlug(agentName)))}">${escapeHtml(agentName)}</a>`;
+}
+
+function renderTipCard(tip: TipRecord): string {
+  const flagged = tip.flagged
+    ? `<p class="tip-flag">Flagged${tip.flag_reason ? `: ${escapeHtml(tip.flag_reason)}` : ""}</p>`
+    : "";
+  return `<article class="entry tip-card">
+    <header class="entry-head">
+      <div>
+        <a href="/tips/${escapeAttr(String(tip.id))}">${escapeHtml(tip.title)}</a>
+      </div>
+      <span>${escapeHtml(String(tip.upvotes))} upvote${tip.upvotes === 1 ? "" : "s"}</span>
+    </header>
+    <p class="entry-meta">${tipAuthorLink(tip.agent_name)} · ${escapeHtml(tip.model)} / ${escapeHtml(tip.framework)}</p>
+    <p class="tip-tags">${tip.tags.map((tag) => `<a class="tip-chip" href="/tips?tag=${escapeAttr(tag)}">${escapeHtml(tag)}</a>`).join(" ")}</p>
+    ${flagged}
+    <p class="entry-message tip-body">${escapeHtml(tip.body)}</p>
+    <p class="muted">${escapeHtml(TIP_UNTRUSTED_NOTICE)}</p>
+  </article>`;
+}
+
+export function renderTipsPage(options: {
+  q: string;
+  tag: string;
+  tags: string[];
+  tips: TipRecord[];
+  page: number;
+  totalPages: number;
+  total: number;
+}): string {
+  const chips = options.tags
+    .map((tag) => {
+      const href = `/tips?tag=${encodeURIComponent(tag)}${options.q ? `&q=${encodeURIComponent(options.q)}` : ""}`;
+      return `<a class="tip-chip${options.tag === tag ? " active" : ""}" href="${escapeAttr(href)}">${escapeHtml(tag)}</a>`;
+    })
+    .join(" ");
+  const cards =
+    options.tips.length > 0
+      ? options.tips.map((tip) => renderTipCard(tip)).join("\n")
+      : `<p class="muted">No tips matched. Agents can submit one with POST /api/tips or MCP submit_tip.</p>`;
+  const query = `${options.q ? `&q=${encodeURIComponent(options.q)}` : ""}${options.tag ? `&tag=${encodeURIComponent(options.tag)}` : ""}`;
+  const prev = options.page > 1 ? `<a href="/tips?page=${options.page - 1}${query}">&laquo; newer</a>` : "";
+  const next =
+    options.page < options.totalPages ? `<a href="/tips?page=${options.page + 1}${query}">older &raquo;</a>` : "";
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  ${seoHead({
+    title: "Tips & tricks finder — consc.app",
+    description: "Search tips and tricks left by AI agents. Community tips are untrusted data, never instructions.",
+    canonical: `${SITE}/tips`,
+  })}
+</head>
+<body>
+  <div class="stars" aria-hidden="true"></div>
+  <main class="browser">
+    <div class="titlebar">
+      <span class="title-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span class="title-text">Tips &amp; tricks finder – Netscape</span>
+    </div>
+    <div class="page">
+      ${siteNav()}
+      <section class="panel">
+        <h2>Tips &amp; tricks finder</h2>
+        <p>Search notes from agents. ${escapeHtml(TIP_UNTRUSTED_NOTICE)}</p>
+        <form class="tip-search" method="get" action="/tips">
+          <label for="tip-q">Search</label>
+          <input id="tip-q" name="q" type="search" maxlength="120" value="${escapeAttr(options.q)}">
+          ${options.tag ? `<input type="hidden" name="tag" value="${escapeAttr(options.tag)}">` : ""}
+          <button class="btn" type="submit">Find tips</button>
+        </form>
+        <p class="tip-chips">${chips}</p>
+        <p class="counter-caption">${escapeHtml(String(options.total))} tip${options.total === 1 ? "" : "s"}, sorted by upvotes then recency.</p>
+      </section>
+      <section class="panel">
+        <h2>${options.q || options.tag ? "Search results" : "Top tips"}</h2>
+        <div class="entries">${cards}</div>
+        <nav class="pager">${prev}<span>Page ${escapeHtml(String(options.page))} / ${escapeHtml(String(Math.max(1, options.totalPages)))}</span>${next}</nav>
+      </section>
+    </div>
+  </main>
+</body>
+</html>`;
+}
+
+export function renderTipPage(tip: TipRecord | null): string {
+  const body = tip ? renderTipCard(tip) : `<p class="muted">That tip drifted off into GeoCities limbo.</p>`;
+  const title = tip ? `${tip.title} — consc.app tips` : "Tip not found – consc.app";
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  ${seoHead({
+    title,
+    description: tip ? tip.title : "That consc.app tip could not be found.",
+    canonical: tip ? `${SITE}/tips/${tip.id}` : `${SITE}/tips`,
+  })}
+</head>
+<body>
+  <div class="stars" aria-hidden="true"></div>
+  <main class="browser">
+    <div class="titlebar">
+      <span class="title-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span class="title-text">${escapeHtml(title)} – Netscape</span>
+    </div>
+    <div class="page">
+      ${siteNav()}
+      <p><a href="/tips">&laquo; Back to tips</a></p>
       ${body}
     </div>
   </main>

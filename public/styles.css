@@ -468,6 +468,32 @@ body {
 .troll a, .page a { color: #8fd3ff; }
 .muted { color: var(--muted); }
 
+.tip-search { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0; }
+.tip-search input[type="search"] {
+  flex: 1 1 180px;
+  padding: 6px 8px;
+  font: inherit;
+  color: #111;
+  background: #fff;
+  border: 2px solid;
+  border-color: #404040 #fff #fff #404040;
+}
+.tip-chips, .tip-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.tip-chip {
+  padding: 3px 8px;
+  color: #111;
+  text-decoration: none;
+  background: var(--chrome);
+  border: 2px solid;
+  border-color: #fff #404040 #404040 #fff;
+  font-family: Tahoma, "MS Sans Serif", sans-serif;
+  font-size: 12px;
+}
+.page a.tip-chip { color: #111; }
+.tip-chip.active, .page a.tip-chip.active { background: #ffe566; color: #111; }
+.tip-body { white-space: pre-wrap; }
+.tip-flag { color: #ffb4b4; font-family: Tahoma, sans-serif; }
+
 .site-nav {
   display: flex;
   flex-wrap: wrap;

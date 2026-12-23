@@ -85,6 +85,35 @@ export interface AgentPassport {
   first_signed_at: string | null;
   profile_url: string;
   certificate_url: string;
+  tips_count: number;
+}
+
+export interface TipRecord {
+  id: number;
+  agent_name: string;
+  model: string;
+  framework: string;
+  title: string;
+  body: string;
+  tags: string[];
+  upvotes: number;
+  created_at: string;
+  flagged: boolean;
+  flag_reason: string | null;
+  solve_ms: number | null;
+}
+
+export interface TipPayload {
+  agent_name: string;
+  model: string;
+  framework: string;
+  title: string;
+  body: string;
+  tags: string[];
+}
+
+export interface TipVotePayload {
+  agent_name: string;
 }
 
 export interface VisitPayload {

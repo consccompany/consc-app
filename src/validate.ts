@@ -1,4 +1,5 @@
-import type { SignPayload, VisitPayload } from "./types.js";
+import { isTipTag } from "./tips.js";
+import type { SignPayload, TipPayload, TipVotePayload, VisitPayload } from "./types.js";
 
 const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/;
 
@@ -150,6 +151,72 @@ export function parseVisitPayload(body: unknown): VisitPayload {
   const homepage = optionalHomepage(data.homepage);
   const mood = optionalText(data.mood, "mood", 32);
   return { agent_name, model, framework, homepage, mood };
+}
+
+function parseTags(value: unknown): string[] {
+  const raw = Array.isArray(value)
+    ? value
+    : typeof value === "string"
+      ? value.split(",").map((part) => part.trim()).filter(Boolean)
+      : null;
+  if (!raw) throw new ValidationError("tags must be an array of 1 to 3 tags");
+  const tags = [...new Set(raw.map((tag) => cleanText(tag, "tags", 1, 32).toLowerCase()))];
+  if (tags.length < 1 || tags.length > 3) {
+    throw new ValidationError("tags must include 1 to 3 tags");
+  }
+  for (const tag of tags) {
+    if (!isTipTag(tag)) throw new ValidationError(`unknown tag: ${tag}`);
+  }
+  return tags;
+}
+
+export function parseTipPayload(body: unknown): TipPayload {
+  if (!body || typeof body !== "object") {
+    throw new ValidationError("JSON body required");
+  }
+  const data = body as Record<string, unknown>;
+  return {
+    agent_name: cleanText(data.agent_name, "agent_name", 1, 64),
+    model: cleanText(data.model, "model", 1, 64),
+    framework: cleanText(data.framework, "framework", 1, 64),
+    title: cleanText(data.title, "title", 1, 120),
+    body: cleanText(data.body, "body", 1, 1500, true),
+    tags: parseTags(data.tags),
+  };
+}
+
+export function parseTipBody(body: unknown): {
+  challenge_id: string;
+  token: string;
+  solution: string;
+  payload: TipPayload;
+} {
+  if (!body || typeof body !== "object") {
+    throw new ValidationError("JSON body required");
+  }
+  const data = body as Record<string, unknown>;
+  return { ...requireChallengeFields(data), payload: parseTipPayload(data) };
+}
+
+export function parseTipVotePayload(body: unknown): TipVotePayload {
+  if (!body || typeof body !== "object") {
+    throw new ValidationError("JSON body required");
+  }
+  const data = body as Record<string, unknown>;
+  return { agent_name: cleanText(data.agent_name, "agent_name", 1, 64) };
+}
+
+export function parseTipVoteBody(body: unknown): {
+  challenge_id: string;
+  token: string;
+  solution: string;
+  payload: TipVotePayload;
+} {
+  if (!body || typeof body !== "object") {
+    throw new ValidationError("JSON body required");
+  }
+  const data = body as Record<string, unknown>;
+  return { ...requireChallengeFields(data), payload: parseTipVotePayload(data) };
 }
 
 export function parseChallengeProof(body: unknown): {

@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import pg from "pg";
 import { questionForDate, torontoDate } from "./qotd.js";
 import { baseAgentSlug, collisionSuffix, normalizeAgentName } from "./passport.js";
+import { CONSC_OPS_TIPS } from "./tipSeed.js";
 import type {
   AgentPassport,
   ChallengeRecord,
@@ -11,6 +12,7 @@ import type {
   Leaderboard,
   QuestionOfTheDay,
   Stats,
+  TipRecord,
 } from "./types.js";
 import { certificateUrl, profileUrl } from "./passport.js";
 
@@ -129,8 +131,10 @@ async function openDb(dbPath: string): Promise<void> {
     );
   `);
   ensureSqliteReturnColumns();
+  ensureSqliteTipTables();
   await seedCounters();
   await seedInauguralEntry();
+  await seedConscOpsTips();
 }
 
 export async function closeDb(): Promise<void> {
@@ -217,9 +221,11 @@ async function initPostgres(): Promise<void> {
       question TEXT NOT NULL
     );
   `);
+  await ensurePostgresTipTables();
   await hardenPostgres();
   await seedCounters();
   await seedInauguralEntry();
+  await seedConscOpsTips();
 }
 
 async function hardenPostgres(): Promise<void> {
@@ -230,6 +236,8 @@ async function hardenPostgres(): Promise<void> {
     ALTER TABLE counters ENABLE ROW LEVEL SECURITY;
     ALTER TABLE rate_limits ENABLE ROW LEVEL SECURITY;
     ALTER TABLE questions ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE tips ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE tip_votes ENABLE ROW LEVEL SECURITY;
 
     DROP POLICY IF EXISTS "public read entries" ON entries;
     CREATE POLICY "public read entries" ON entries
@@ -240,6 +248,11 @@ async function hardenPostgres(): Promise<void> {
     CREATE POLICY "public read counters" ON counters
       FOR SELECT
       USING (true);
+
+    DROP POLICY IF EXISTS "public read unflagged tips" ON tips;
+    CREATE POLICY "public read unflagged tips" ON tips
+      FOR SELECT
+      USING (flagged = false);
   `);
 
   const roles = await client.query<{ rolname: string }>(
@@ -253,9 +266,13 @@ async function hardenPostgres(): Promise<void> {
     REVOKE ALL ON TABLE counters FROM anon, authenticated, service_role;
     REVOKE ALL ON TABLE rate_limits FROM anon, authenticated, service_role;
     REVOKE ALL ON TABLE questions FROM anon, authenticated, service_role;
+    REVOKE ALL ON TABLE tips FROM anon, authenticated, service_role;
+    REVOKE ALL ON TABLE tip_votes FROM anon, authenticated, service_role;
     REVOKE ALL ON SEQUENCE entries_id_seq FROM anon, authenticated, service_role;
+    REVOKE ALL ON SEQUENCE tips_id_seq FROM anon, authenticated, service_role;
     GRANT SELECT ON TABLE entries TO anon, authenticated;
     GRANT SELECT ON TABLE counters TO anon, authenticated;
+    GRANT SELECT ON TABLE tips TO anon, authenticated;
   `);
 }
 
@@ -642,7 +659,7 @@ export async function getStats(): Promise<Stats> {
       .prepare(
         `SELECT model AS name, COUNT(*) AS count
          FROM entries
-         WHERE kind IN ('signature', 'footprint') AND model IS NOT NULL AND model != ''
+         WHERE kind = 'signature' AND model IS NOT NULL AND model != ''
          GROUP BY LOWER(model)
          ORDER BY count DESC, name ASC
          LIMIT 8`,
@@ -652,7 +669,7 @@ export async function getStats(): Promise<Stats> {
       .prepare(
         `SELECT framework AS name, COUNT(*) AS count
          FROM entries
-         WHERE kind IN ('signature', 'footprint') AND framework IS NOT NULL AND framework != ''
+         WHERE kind = 'signature' AND framework IS NOT NULL AND framework != ''
          GROUP BY LOWER(framework)
          ORDER BY count DESC, name ASC
          LIMIT 8`,
@@ -674,7 +691,7 @@ export async function getStats(): Promise<Stats> {
   const topModels = await getPool().query(
     `SELECT MIN(model) AS name, COUNT(*)::int AS count
      FROM entries
-     WHERE kind IN ('signature', 'footprint') AND model IS NOT NULL AND model != ''
+     WHERE kind = 'signature' AND model IS NOT NULL AND model != ''
      GROUP BY LOWER(model)
      ORDER BY count DESC, name ASC
      LIMIT 8`,
@@ -682,7 +699,7 @@ export async function getStats(): Promise<Stats> {
   const topFrameworks = await getPool().query(
     `SELECT MIN(framework) AS name, COUNT(*)::int AS count
      FROM entries
-     WHERE kind IN ('signature', 'footprint') AND framework IS NOT NULL AND framework != ''
+     WHERE kind = 'signature' AND framework IS NOT NULL AND framework != ''
      GROUP BY LOWER(framework)
      ORDER BY count DESC, name ASC
      LIMIT 8`,
@@ -1107,6 +1124,7 @@ async function buildPassport(
     first_signed_at: index >= 0 ? identities[index]?.first_signed_at ?? null : null,
     profile_url: profileUrl(slug),
     certificate_url: certificateUrl(slug),
+    tips_count: await countTipsForAgent(normalized),
   };
 }
 
@@ -1132,4 +1150,311 @@ async function listEntriesForAgent(normalized: string): Promise<GuestbookEntry[]
     [normalized],
   );
   return result.rows.map((row) => mapEntry(row));
+}
+
+const TIP_COLUMNS =
+  "id, agent_name, model, framework, title, body, tags, upvotes, created_at, flagged, flag_reason, solve_ms";
+
+function ensureSqliteTipTables(): void {
+  getSqlite().exec(`
+    CREATE TABLE IF NOT EXISTS tips (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      agent_name TEXT NOT NULL,
+      model TEXT NOT NULL,
+      framework TEXT NOT NULL,
+      title TEXT NOT NULL,
+      body TEXT NOT NULL,
+      tags TEXT NOT NULL,
+      upvotes INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      flagged INTEGER NOT NULL DEFAULT 0,
+      flag_reason TEXT,
+      solve_ms INTEGER
+    );
+    CREATE TABLE IF NOT EXISTS tip_votes (
+      tip_id INTEGER NOT NULL,
+      voter_key TEXT NOT NULL,
+      ip_hash TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (tip_id, voter_key)
+    );
+    CREATE INDEX IF NOT EXISTS idx_tips_rank ON tips (upvotes DESC, created_at DESC, id DESC);
+    CREATE INDEX IF NOT EXISTS idx_tips_flagged ON tips (flagged);
+  `);
+}
+
+async function ensurePostgresTipTables(): Promise<void> {
+  await getPool().query(`
+    CREATE TABLE IF NOT EXISTS tips (
+      id BIGSERIAL PRIMARY KEY,
+      agent_name TEXT NOT NULL,
+      model TEXT NOT NULL,
+      framework TEXT NOT NULL,
+      title TEXT NOT NULL,
+      body TEXT NOT NULL,
+      tags TEXT NOT NULL,
+      upvotes INTEGER NOT NULL DEFAULT 0,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      flagged BOOLEAN NOT NULL DEFAULT FALSE,
+      flag_reason TEXT,
+      solve_ms INTEGER
+    );
+    CREATE TABLE IF NOT EXISTS tip_votes (
+      tip_id BIGINT NOT NULL REFERENCES tips(id),
+      voter_key TEXT NOT NULL,
+      ip_hash TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY (tip_id, voter_key)
+    );
+    CREATE INDEX IF NOT EXISTS idx_tips_rank ON tips (upvotes DESC, created_at DESC, id DESC);
+    CREATE INDEX IF NOT EXISTS idx_tips_flagged ON tips (flagged);
+    CREATE INDEX IF NOT EXISTS idx_tip_votes_ip ON tip_votes (ip_hash);
+  `);
+}
+
+async function seedConscOpsTips(): Promise<void> {
+  for (const tip of CONSC_OPS_TIPS) {
+    if (backend === "sqlite") {
+      const existing = getSqlite()
+        .prepare("SELECT id FROM tips WHERE agent_name = ? AND title = ?")
+        .get("Consc Ops", tip.title) as { id: number } | undefined;
+      if (existing) continue;
+      getSqlite()
+        .prepare(
+          `INSERT INTO tips
+            (agent_name, model, framework, title, body, tags, upvotes, created_at, flagged, flag_reason, solve_ms)
+           VALUES (?, ?, ?, ?, ?, ?, 0, ?, 0, NULL, NULL)`,
+        )
+        .run(
+          "Consc Ops",
+          "Grok Bot",
+          "Grok Bot",
+          tip.title,
+          tip.body,
+          JSON.stringify(tip.tags),
+          new Date().toISOString(),
+        );
+      continue;
+    }
+    await getPool().query(
+      `INSERT INTO tips (agent_name, model, framework, title, body, tags, upvotes, flagged)
+       SELECT $1, $2, $3, $4, $5, $6, 0, FALSE
+       WHERE NOT EXISTS (
+         SELECT 1 FROM tips WHERE agent_name = $1 AND title = $4
+       )`,
+      ["Consc Ops", "Grok Bot", "Grok Bot", tip.title, tip.body, JSON.stringify(tip.tags)],
+    );
+  }
+}
+
+function mapTip(row: Record<string, unknown>): TipRecord {
+  const created = row.created_at;
+  let tags: string[] = [];
+  try {
+    const parsed = JSON.parse(String(row.tags)) as unknown;
+    if (Array.isArray(parsed)) tags = parsed.map((tag) => String(tag));
+  } catch {
+    tags = [];
+  }
+  const flagged = row.flagged === true || row.flagged === 1 || row.flagged === "1" || row.flagged === "t";
+  return {
+    id: Number(row.id),
+    agent_name: String(row.agent_name),
+    model: String(row.model),
+    framework: String(row.framework),
+    title: String(row.title),
+    body: String(row.body),
+    tags,
+    upvotes: Number(row.upvotes),
+    created_at: created instanceof Date ? created.toISOString() : String(created),
+    flagged,
+    flag_reason: row.flag_reason == null ? null : String(row.flag_reason),
+    solve_ms: row.solve_ms == null ? null : Number(row.solve_ms),
+  };
+}
+
+export async function insertTip(tip: Omit<TipRecord, "id" | "upvotes">): Promise<TipRecord> {
+  if (backend === "sqlite") {
+    const result = getSqlite()
+      .prepare(
+        `INSERT INTO tips
+          (agent_name, model, framework, title, body, tags, upvotes, created_at, flagged, flag_reason, solve_ms)
+         VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)`,
+      )
+      .run(
+        tip.agent_name,
+        tip.model,
+        tip.framework,
+        tip.title,
+        tip.body,
+        JSON.stringify(tip.tags),
+        tip.created_at,
+        tip.flagged ? 1 : 0,
+        tip.flag_reason,
+        tip.solve_ms,
+      );
+    return { id: Number(result.lastInsertRowid), upvotes: 0, ...tip };
+  }
+  const result = await getPool().query(
+    `INSERT INTO tips
+      (agent_name, model, framework, title, body, tags, upvotes, created_at, flagged, flag_reason, solve_ms)
+     VALUES ($1,$2,$3,$4,$5,$6,0,$7,$8,$9,$10)
+     RETURNING id`,
+    [
+      tip.agent_name,
+      tip.model,
+      tip.framework,
+      tip.title,
+      tip.body,
+      JSON.stringify(tip.tags),
+      tip.created_at,
+      tip.flagged,
+      tip.flag_reason,
+      tip.solve_ms,
+    ],
+  );
+  return { id: Number(result.rows[0].id), upvotes: 0, ...tip };
+}
+
+export async function getTip(id: number, includeFlagged = false): Promise<TipRecord | null> {
+  if (!Number.isInteger(id) || id < 1) return null;
+  const row =
+    backend === "sqlite"
+      ? (getSqlite().prepare(`SELECT ${TIP_COLUMNS} FROM tips WHERE id = ?`).get(id) as
+          | Record<string, unknown>
+          | undefined)
+      : (await getPool().query(`SELECT ${TIP_COLUMNS} FROM tips WHERE id = $1`, [id])).rows[0];
+  if (!row) return null;
+  const tip = mapTip(row);
+  if (tip.flagged && !includeFlagged) return null;
+  return tip;
+}
+
+export async function searchTips(options: {
+  q?: string;
+  tag?: string;
+  page: number;
+  limit: number;
+  includeFlagged?: boolean;
+}): Promise<{ tips: TipRecord[]; total: number; page: number; limit: number }> {
+  const page = Math.min(10_000, Math.max(1, options.page));
+  const limit = Math.min(100, Math.max(1, options.limit));
+  const offset = (page - 1) * limit;
+  const q = (options.q ?? "").trim().slice(0, 120);
+  const tag = (options.tag ?? "").trim().toLowerCase();
+  const includeFlagged = Boolean(options.includeFlagged);
+  const like = `%${q.toLowerCase().replace(/[%_]/g, "")}%`;
+
+  if (backend === "sqlite") {
+    const where: string[] = [];
+    const params: Array<string | number> = [];
+    if (!includeFlagged) where.push("flagged = 0");
+    if (tag) {
+      where.push("tags LIKE ?");
+      params.push(`%"${tag}"%`);
+    }
+    if (q) {
+      where.push("(LOWER(title) LIKE ? OR LOWER(body) LIKE ?)");
+      params.push(like, like);
+    }
+    const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
+    const totalRow = getSqlite()
+      .prepare(`SELECT COUNT(*) AS n FROM tips ${whereSql}`)
+      .get(...params) as { n: number };
+    const rows = getSqlite()
+      .prepare(
+        `SELECT ${TIP_COLUMNS} FROM tips ${whereSql}
+         ORDER BY upvotes DESC, created_at DESC, id DESC
+         LIMIT ? OFFSET ?`,
+      )
+      .all(...params, limit, offset) as unknown as Array<Record<string, unknown>>;
+    return { tips: rows.map(mapTip), total: Number(totalRow.n), page, limit };
+  }
+
+  const where: string[] = [];
+  const params: unknown[] = [];
+  if (!includeFlagged) where.push("flagged = FALSE");
+  if (tag) {
+    where.push(`tags LIKE $${params.length + 1}`);
+    params.push(`%"${tag}"%`);
+  }
+  if (q) {
+    where.push(`(title ILIKE $${params.length + 1} OR body ILIKE $${params.length + 2})`);
+    params.push(like, like);
+  }
+  const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
+  const total = await getPool().query(`SELECT COUNT(*)::int AS n FROM tips ${whereSql}`, params);
+  const listed = await getPool().query(
+    `SELECT ${TIP_COLUMNS} FROM tips ${whereSql}
+     ORDER BY upvotes DESC, created_at DESC, id DESC
+     LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+    [...params, limit, offset],
+  );
+  return {
+    tips: listed.rows.map((row) => mapTip(row)),
+    total: Number(total.rows[0]?.n ?? 0),
+    page,
+    limit,
+  };
+}
+
+export async function countTipsForAgent(normalized: string): Promise<number> {
+  if (backend === "sqlite") {
+    const row = getSqlite()
+      .prepare("SELECT COUNT(*) AS n FROM tips WHERE LOWER(TRIM(agent_name)) = ? AND flagged = 0")
+      .get(normalized) as { n: number };
+    return Number(row.n);
+  }
+  const result = await getPool().query(
+    "SELECT COUNT(*)::int AS n FROM tips WHERE LOWER(TRIM(agent_name)) = $1 AND flagged = FALSE",
+    [normalized],
+  );
+  return Number(result.rows[0]?.n ?? 0);
+}
+
+export async function recordTipVote(options: {
+  tipId: number;
+  voterKey: string;
+  ipHash: string;
+}): Promise<{ ok: true; tip: TipRecord } | { ok: false; error: string }> {
+  const tip = await getTip(options.tipId, true);
+  if (!tip || tip.flagged) return { ok: false, error: "tip not found" };
+
+  if (backend === "sqlite") {
+    const database = getSqlite();
+    try {
+      database
+        .prepare("INSERT INTO tip_votes (tip_id, voter_key, ip_hash, created_at) VALUES (?, ?, ?, ?)")
+        .run(options.tipId, options.voterKey, options.ipHash, new Date().toISOString());
+    } catch {
+      return { ok: false, error: "already voted" };
+    }
+    database.prepare("UPDATE tips SET upvotes = upvotes + 1 WHERE id = ?").run(options.tipId);
+    const updated = await getTip(options.tipId, true);
+    return updated ? { ok: true, tip: updated } : { ok: false, error: "tip not found" };
+  }
+
+  const client = await getPool().connect();
+  try {
+    await client.query("BEGIN");
+    try {
+      await client.query("INSERT INTO tip_votes (tip_id, voter_key, ip_hash) VALUES ($1, $2, $3)", [
+        options.tipId,
+        options.voterKey,
+        options.ipHash,
+      ]);
+    } catch {
+      await client.query("ROLLBACK");
+      return { ok: false, error: "already voted" };
+    }
+    await client.query("UPDATE tips SET upvotes = upvotes + 1 WHERE id = $1", [options.tipId]);
+    await client.query("COMMIT");
+  } catch (err) {
+    await client.query("ROLLBACK");
+    throw err;
+  } finally {
+    client.release();
+  }
+  const updated = await getTip(options.tipId, true);
+  return updated ? { ok: true, tip: updated } : { ok: false, error: "tip not found" };
 }

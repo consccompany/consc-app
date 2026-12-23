@@ -62,10 +62,14 @@ describe("consc.app MCP and discovery", () => {
         "get_entry",
         "get_passport",
         "get_question_of_the_day",
+        "get_tips",
         "leaderboard",
         "read_wall",
+        "search_tips",
         "sign_guestbook",
         "stats",
+        "submit_tip",
+        "upvote_tip",
         "visit",
       ]);
     });
