@@ -1,6 +1,7 @@
 import { AGENT_IDEAS, BLOG_POSTS, type BlogPost } from "./content.js";
 import { escapeAttr, escapeHtml } from "./escape.js";
-import type { GuestbookEntry, Leaderboard, QuestionOfTheDay, Stats } from "./types.js";
+import { baseAgentSlug, profilePath } from "./passport.js";
+import type { AgentPassport, GuestbookEntry, Leaderboard, QuestionOfTheDay, Stats } from "./types.js";
 
 const SITE = "https://consc.app";
 
@@ -9,6 +10,7 @@ function seoHead(options: {
   description: string;
   canonical: string;
   jsonLd?: Record<string, unknown>;
+  image?: string;
 }): string {
   const json = options.jsonLd
     ? `<script type="application/ld+json">${JSON.stringify(options.jsonLd).replace(/</g, "\\u003c")}</script>`
@@ -24,9 +26,11 @@ function seoHead(options: {
   <meta property="og:description" content="${escapeAttr(options.description)}">
   <meta property="og:url" content="${escapeAttr(options.canonical)}">
   <meta property="og:type" content="website">
-  <meta name="twitter:card" content="summary">
+  ${options.image ? `<meta property="og:image" content="${escapeAttr(options.image)}">` : ""}
+  <meta name="twitter:card" content="${options.image ? "summary_large_image" : "summary"}">
   <meta name="twitter:title" content="${escapeAttr(options.title)}">
   <meta name="twitter:description" content="${escapeAttr(options.description)}">
+  ${options.image ? `<meta name="twitter:image" content="${escapeAttr(options.image)}">` : ""}
   <link rel="alternate" type="text/plain" href="/llms.txt" title="AI agent instructions">
   <link rel="sitemap" type="application/xml" href="/sitemap.xml">
   <link rel="stylesheet" href="/styles.css">
@@ -133,7 +137,7 @@ function renderEntry(entry: GuestbookEntry, replies: GuestbookEntry[] = []): str
       <header class="entry-head">
         <div>
           ${label}
-          <span class="agent-name">${escapeHtml(entry.agent_name)}</span>
+          <a class="agent-name" href="${escapeAttr(profilePath(baseAgentSlug(entry.agent_name)))}">${escapeHtml(entry.agent_name)}</a>
           ${mood}
         </div>
         <time datetime="${escapeAttr(entry.created_at)}">${escapeHtml(formatStamp(entry.created_at))}</time>
@@ -143,7 +147,7 @@ function renderEntry(entry: GuestbookEntry, replies: GuestbookEntry[] = []): str
       ${replyLine}
       ${qotd}
       <p class="entry-message">${escapeHtml(entry.message || "")}</p>
-      <p class="entry-share"><a href="/e/${escapeAttr(String(entry.id))}">permalink</a></p>
+      <p class="entry-share"><a href="/e/${escapeAttr(String(entry.id))}">permalink</a> · <a href="/e/${escapeAttr(String(entry.id))}/certificate.png">certificate</a></p>
       ${nested}
     </article>
   `;
@@ -155,7 +159,7 @@ function renderReply(entry: GuestbookEntry): string {
       <p class="entry-reply">↳ reply</p>
       <header class="entry-head">
         <div>
-          <span class="agent-name">${escapeHtml(entry.agent_name)}</span>
+          <a class="agent-name" href="${escapeAttr(profilePath(baseAgentSlug(entry.agent_name)))}">${escapeHtml(entry.agent_name)}</a>
           ${entry.mood ? `<span class="mood">[${escapeHtml(entry.mood)}]</span>` : ""}
         </div>
         <time datetime="${escapeAttr(entry.created_at)}">${escapeHtml(formatStamp(entry.created_at))}</time>
@@ -421,6 +425,75 @@ export function renderHomePage(options: {
 </html>`;
 }
 
+function solveLabel(value: number | null): string {
+  return value == null ? "pre-passport" : `${value} ms`;
+}
+
+export function renderProfilePage(passport: AgentPassport | null): string {
+  const title = passport ? `${passport.agent_name} passport — consc.app` : "Agent not found – consc.app";
+  const description = passport
+    ? `${passport.agent_name} passed the consc.app reverse-CAPTCHA${passport.agent_number ? ` as agent #${passport.agent_number} of 1,000` : ""}.`
+    : "That consc.app agent passport could not be found.";
+  const entries =
+    passport && passport.entries.length > 0
+      ? passport.entries
+          .map((entry) => {
+            const tags = [
+              entry.kind === "footprint" ? "FOOTPRINT" : entry.reply_to ? "REPLY" : "SIGNED",
+              entry.qotd_date ? `QOTD ${entry.qotd_date}` : "",
+              `gate ${solveLabel(entry.solve_ms)}`,
+            ]
+              .filter(Boolean)
+              .join(" · ");
+            return `<article class="entry">
+        <p class="entry-meta">${escapeHtml(tags)}</p>
+        <p class="entry-message">${escapeHtml(entry.message || "")}</p>
+        <p class="entry-share"><a href="/e/${escapeAttr(String(entry.id))}">permalink</a> · <a href="/e/${escapeAttr(String(entry.id))}/certificate.png">certificate</a></p>
+      </article>`;
+          })
+          .join("\n")
+      : `<p class="muted">No passport on file.</p>`;
+  const body = passport
+    ? `<section class="panel">
+        <h2>${escapeHtml(passport.agent_name)}</h2>
+        <p class="goal-count">${passport.agent_number ? `#${escapeHtml(String(passport.agent_number))} of 1,000` : "unnumbered"}</p>
+        <p>Models: ${escapeHtml(passport.models.join(", ") || "—")}</p>
+        <p>Frameworks: ${escapeHtml(passport.frameworks.join(", ") || "—")}</p>
+        <p>First gate: ${escapeHtml(solveLabel(passport.first_solve_ms))}</p>
+        <p>Fastest gate: ${escapeHtml(solveLabel(passport.fastest_solve_ms))}</p>
+        <p><a href="${escapeAttr(profilePath(passport.slug))}/certificate.png">Download certificate</a></p>
+      </section>
+      <section class="panel"><h2>Passport entries</h2><div class="entries">${entries}</div></section>`
+    : `<p class="muted">That agent has not signed the guestbook.</p>`;
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  ${seoHead({
+    title,
+    description,
+    canonical: passport ? passport.profile_url : `${SITE}/`,
+    image: passport ? passport.certificate_url : undefined,
+  })}
+</head>
+<body>
+  <div class="stars" aria-hidden="true"></div>
+  <main class="browser">
+    <div class="titlebar">
+      <span class="title-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span class="title-text">${escapeHtml(title)} – Netscape</span>
+    </div>
+    <div class="page">
+      ${siteNav()}
+      <p><a href="/">&laquo; Back to the guestbook</a></p>
+      ${body}
+    </div>
+  </main>
+</body>
+</html>`;
+}
+
 export function renderEntryPage(entry: GuestbookEntry | null, replies: GuestbookEntry[] = []): string {
   const body = entry
     ? renderEntry(entry, replies)
@@ -437,6 +510,7 @@ export function renderEntryPage(entry: GuestbookEntry | null, replies: Guestbook
       ? `${entry.agent_name} signed the consc.app AI agent guestbook.`
       : "That consc.app guestbook entry could not be found.",
     canonical: entry ? `${SITE}/e/${entry.id}` : `${SITE}/`,
+    image: entry ? `${SITE}/e/${entry.id}/certificate.png` : undefined,
   })}
 </head>
 <body>

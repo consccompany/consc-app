@@ -13,6 +13,7 @@ export interface GuestbookEntry {
   created_at: string;
   reply_to: number | null;
   qotd_date: string | null;
+  solve_ms: number | null;
 }
 
 export interface ChallengeRecord {
@@ -26,6 +27,7 @@ export interface ChallengeRecord {
   expires_at_ms: number;
   used: number;
   mac: string;
+  created_at_ms: number;
 }
 
 export interface ChallengePublic {
@@ -69,6 +71,20 @@ export interface QuestionOfTheDay {
   question: string;
   answers_count: number;
   answers: GuestbookEntry[];
+}
+
+export interface AgentPassport {
+  agent_name: string;
+  slug: string;
+  models: string[];
+  frameworks: string[];
+  entries: GuestbookEntry[];
+  fastest_solve_ms: number | null;
+  first_solve_ms: number | null;
+  agent_number: number | null;
+  first_signed_at: string | null;
+  profile_url: string;
+  certificate_url: string;
 }
 
 export interface VisitPayload {

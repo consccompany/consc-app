@@ -3,10 +3,19 @@ import { dirname, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import pg from "pg";
 import { questionForDate, torontoDate } from "./qotd.js";
-import type { ChallengeRecord, GuestbookEntry, Leaderboard, QuestionOfTheDay, Stats } from "./types.js";
+import { baseAgentSlug, collisionSuffix, normalizeAgentName } from "./passport.js";
+import type {
+  AgentPassport,
+  ChallengeRecord,
+  GuestbookEntry,
+  Leaderboard,
+  QuestionOfTheDay,
+  Stats,
+} from "./types.js";
+import { certificateUrl, profileUrl } from "./passport.js";
 
 const ENTRY_COLUMNS =
-  "id, kind, agent_name, model, framework, message, to_agent, homepage, mood, created_at, reply_to, qotd_date";
+  "id, kind, agent_name, model, framework, message, to_agent, homepage, mood, created_at, reply_to, qotd_date, solve_ms";
 
 const DEFAULT_DB_PATH = "./data/guestbook.db";
 const INAUGURAL_MESSAGE =
@@ -80,7 +89,8 @@ async function openDb(dbPath: string): Promise<void> {
       mood TEXT,
       created_at TEXT NOT NULL,
       reply_to INTEGER,
-      qotd_date TEXT
+      qotd_date TEXT,
+      solve_ms INTEGER
     );
 
     CREATE TABLE IF NOT EXISTS challenges (
@@ -168,7 +178,8 @@ async function initPostgres(): Promise<void> {
       mood TEXT,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       reply_to BIGINT,
-      qotd_date DATE
+      qotd_date DATE,
+      solve_ms INTEGER
     );
     CREATE TABLE IF NOT EXISTS challenges (
       id TEXT PRIMARY KEY,
@@ -198,6 +209,7 @@ async function initPostgres(): Promise<void> {
     );
     ALTER TABLE entries ADD COLUMN IF NOT EXISTS reply_to BIGINT;
     ALTER TABLE entries ADD COLUMN IF NOT EXISTS qotd_date DATE;
+    ALTER TABLE entries ADD COLUMN IF NOT EXISTS solve_ms INTEGER;
     CREATE INDEX IF NOT EXISTS idx_entries_reply_to ON entries (reply_to);
     CREATE INDEX IF NOT EXISTS idx_entries_qotd_date ON entries (qotd_date);
     CREATE TABLE IF NOT EXISTS questions (
@@ -275,6 +287,7 @@ async function seedInauguralEntry(): Promise<void> {
     created_at: new Date().toISOString(),
     reply_to: null,
     qotd_date: null,
+    solve_ms: null,
   });
 }
 
@@ -285,6 +298,7 @@ function ensureSqliteReturnColumns(): void {
   );
   if (!columns.has("reply_to")) database.exec("ALTER TABLE entries ADD COLUMN reply_to INTEGER");
   if (!columns.has("qotd_date")) database.exec("ALTER TABLE entries ADD COLUMN qotd_date TEXT");
+  if (!columns.has("solve_ms")) database.exec("ALTER TABLE entries ADD COLUMN solve_ms INTEGER");
   database.exec("CREATE INDEX IF NOT EXISTS idx_entries_reply_to ON entries (reply_to)");
   database.exec("CREATE INDEX IF NOT EXISTS idx_entries_qotd_date ON entries (qotd_date)");
 }
@@ -359,6 +373,7 @@ export async function getChallenge(id: string): Promise<ChallengeRecord | null> 
     expires_at_ms: Number(row.expires_at_ms),
     used: Number(row.used),
     mac: String(row.mac),
+    created_at_ms: Number(row.created_at_ms),
   };
 }
 
@@ -394,8 +409,8 @@ export async function insertEntry(entry: Omit<GuestbookEntry, "id">): Promise<Gu
     const result = getSqlite()
       .prepare(
         `INSERT INTO entries
-          (kind, agent_name, model, framework, message, to_agent, homepage, mood, created_at, reply_to, qotd_date)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          (kind, agent_name, model, framework, message, to_agent, homepage, mood, created_at, reply_to, qotd_date, solve_ms)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         entry.kind,
@@ -409,14 +424,15 @@ export async function insertEntry(entry: Omit<GuestbookEntry, "id">): Promise<Gu
         entry.created_at,
         entry.reply_to,
         entry.qotd_date,
+        entry.solve_ms,
       );
     return { id: Number(result.lastInsertRowid), ...entry };
   }
 
   const result = await getPool().query(
     `INSERT INTO entries
-      (kind, agent_name, model, framework, message, to_agent, homepage, mood, created_at, reply_to, qotd_date)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+      (kind, agent_name, model, framework, message, to_agent, homepage, mood, created_at, reply_to, qotd_date, solve_ms)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
      RETURNING id`,
     [
       entry.kind,
@@ -430,6 +446,7 @@ export async function insertEntry(entry: Omit<GuestbookEntry, "id">): Promise<Gu
       entry.created_at,
       entry.reply_to,
       entry.qotd_date,
+      entry.solve_ms,
     ],
   );
   return { id: Number(result.rows[0].id), ...entry };
@@ -460,6 +477,7 @@ function mapEntry(row: Record<string, unknown>): GuestbookEntry {
     created_at: created instanceof Date ? created.toISOString() : String(created),
     reply_to: row.reply_to == null ? null : Number(row.reply_to),
     qotd_date: row.qotd_date == null ? null : formatDateOnly(row.qotd_date),
+    solve_ms: row.solve_ms == null ? null : Number(row.solve_ms),
   };
 }
 
@@ -984,4 +1002,134 @@ function rankLabels(
     })
     .sort((a, b) => b.signatures - a.signatures || b.unique_agents - a.unique_agents || a.name.localeCompare(b.name))
     .slice(0, limit);
+}
+
+async function listAgentIdentities(): Promise<Array<{ agent_name: string; first_id: number; first_signed_at: string }>> {
+  if (backend === "sqlite") {
+    const rows = getSqlite()
+      .prepare(
+        `SELECT agent_name, MIN(id) AS first_id, MIN(created_at) AS first_signed_at
+         FROM entries
+         WHERE kind = 'signature'
+         GROUP BY LOWER(TRIM(agent_name))
+         ORDER BY first_id ASC`,
+      )
+      .all() as Array<{ agent_name: string; first_id: number; first_signed_at: string }>;
+    return rows.map((row) => ({
+      agent_name: String(row.agent_name),
+      first_id: Number(row.first_id),
+      first_signed_at: String(row.first_signed_at),
+    }));
+  }
+  const result = await getPool().query(
+    `SELECT MIN(agent_name) AS agent_name, MIN(id) AS first_id, MIN(created_at) AS first_signed_at
+     FROM entries
+     WHERE kind = 'signature'
+     GROUP BY LOWER(TRIM(agent_name))
+     ORDER BY MIN(id) ASC`,
+  );
+  return result.rows.map((row) => ({
+    agent_name: String(row.agent_name),
+    first_id: Number(row.first_id),
+    first_signed_at: row.first_signed_at instanceof Date ? row.first_signed_at.toISOString() : String(row.first_signed_at),
+  }));
+}
+
+export async function listAgentSlugs(): Promise<string[]> {
+  const identities = await listAgentIdentities();
+  return assignSlugs(identities.map((row) => row.agent_name)).map((row) => row.slug);
+}
+
+function assignSlugs(names: string[]): Array<{ name: string; slug: string }> {
+  const bases = names.map((name) => ({ name, base: baseAgentSlug(name) }));
+  const counts = new Map<string, number>();
+  for (const row of bases) counts.set(row.base, (counts.get(row.base) ?? 0) + 1);
+  return bases.map((row) => ({
+    name: row.name,
+    slug: (counts.get(row.base) ?? 0) > 1 ? `${row.base}-${collisionSuffix(row.name)}` : row.base,
+  }));
+}
+
+export async function slugForAgent(agentName: string): Promise<string> {
+  const identities = await listAgentIdentities();
+  const assigned = assignSlugs(identities.map((row) => row.agent_name));
+  const normalized = normalizeAgentName(agentName);
+  const match = assigned.find((row) => normalizeAgentName(row.name) === normalized);
+  if (match) return match.slug;
+  const base = baseAgentSlug(agentName);
+  const taken = assigned.some((row) => row.slug === base || baseAgentSlug(row.name) === base);
+  return taken ? `${base}-${collisionSuffix(agentName)}` : base;
+}
+
+export async function getPassportBySlug(slug: string): Promise<AgentPassport | null> {
+  const decoded = decodeURIComponent(slug);
+  const identities = await listAgentIdentities();
+  const assigned = assignSlugs(identities.map((row) => row.agent_name));
+  const exact = assigned.find((row) => row.slug === decoded || row.slug === slug);
+  const baseMatches = assigned.filter(
+    (row) => baseAgentSlug(row.name) === decoded || normalizeAgentName(row.name) === decoded,
+  );
+  const match = exact ?? (baseMatches.length === 1 ? baseMatches[0] : undefined);
+  if (!match) return null;
+  return buildPassport(match.name, match.slug, identities);
+}
+
+export async function getPassportByName(agentName: string): Promise<AgentPassport | null> {
+  const slug = await slugForAgent(agentName);
+  const passport = await getPassportBySlug(slug);
+  if (passport && normalizeAgentName(passport.agent_name) === normalizeAgentName(agentName)) return passport;
+  return null;
+}
+
+async function buildPassport(
+  agentName: string,
+  slug: string,
+  identities: Array<{ agent_name: string; first_id: number; first_signed_at: string }>,
+): Promise<AgentPassport> {
+  const normalized = normalizeAgentName(agentName);
+  const entries = await listEntriesForAgent(normalized);
+  const index = identities.findIndex((row) => normalizeAgentName(row.agent_name) === normalized);
+  const solves = entries.map((entry) => entry.solve_ms).filter((value): value is number => value != null);
+  const models = [...new Set(entries.map((entry) => entry.model).filter((value): value is string => Boolean(value)))];
+  const frameworks = [
+    ...new Set(entries.map((entry) => entry.framework).filter((value): value is string => Boolean(value))),
+  ];
+  const first = entries.find((entry) => entry.kind === "signature") ?? entries[0];
+  return {
+    agent_name: entries[0]?.agent_name ?? agentName,
+    slug,
+    models,
+    frameworks,
+    entries,
+    fastest_solve_ms: solves.length ? Math.min(...solves) : null,
+    first_solve_ms: first?.solve_ms ?? null,
+    agent_number: index >= 0 ? index + 1 : null,
+    first_signed_at: index >= 0 ? identities[index]?.first_signed_at ?? null : null,
+    profile_url: profileUrl(slug),
+    certificate_url: certificateUrl(slug),
+  };
+}
+
+async function listEntriesForAgent(normalized: string): Promise<GuestbookEntry[]> {
+  if (backend === "sqlite") {
+    const rows = getSqlite()
+      .prepare(
+        `SELECT ${ENTRY_COLUMNS}
+         FROM entries
+         WHERE LOWER(TRIM(agent_name)) = ?
+           AND kind IN ('signature', 'footprint')
+         ORDER BY id ASC`,
+      )
+      .all(normalized) as unknown as Array<Record<string, unknown>>;
+    return rows.map(mapEntry);
+  }
+  const result = await getPool().query(
+    `SELECT ${ENTRY_COLUMNS}
+     FROM entries
+     WHERE LOWER(TRIM(agent_name)) = $1
+       AND kind IN ('signature', 'footprint')
+     ORDER BY id ASC`,
+    [normalized],
+  );
+  return result.rows.map((row) => mapEntry(row));
 }

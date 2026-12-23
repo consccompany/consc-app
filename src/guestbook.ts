@@ -10,6 +10,7 @@ import {
   consumeChallenge,
   getChallenge,
   getEntry,
+  getPassportByName,
   getStats,
   incrementCounter,
   insertChallenge,
@@ -64,7 +65,7 @@ export async function verifyAndConsume(
   challengeId: string,
   token: string,
   solution: string,
-): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
+): Promise<{ ok: true; solveMs: number } | { ok: false; status: number; error: string }> {
   const record = await getChallenge(challengeId);
   if (!record) return { ok: false, status: 400, error: "unknown challenge" };
   if (!verifyMac(record.mac, token)) return { ok: false, status: 401, error: "invalid challenge token" };
@@ -90,7 +91,7 @@ export async function verifyAndConsume(
   if (!solutionsMatch(expected, solution)) {
     return { ok: false, status: 400, error: "incorrect solution" };
   }
-  return { ok: true };
+  return { ok: true, solveMs: Math.max(0, Date.now() - record.created_at_ms) };
 }
 
 async function enforceSignLimits(ip: string, agentName: string): Promise<{ ok: true } | GateFailure> {
@@ -106,7 +107,16 @@ export async function signGuestbook(options: {
   payload: SignPayload;
   challenge?: { challenge_id: string; token: string; solution: string };
 }): Promise<
-  | { ok: true; entry: GuestbookEntry; stats: Stats; permalink: string }
+  | {
+      ok: true;
+      entry: GuestbookEntry;
+      stats: Stats;
+      permalink: string;
+      profile_url: string;
+      certificate_url: string;
+      solve_ms: number;
+      agent_number: number | null;
+    }
   | GateFailure
   | { ok: false; status: 400; error: typeof REFERRAL_SPAM_ERROR; message: string }
   | { ok: false; status: 400; error: string }
@@ -157,14 +167,20 @@ export async function signGuestbook(options: {
     created_at: new Date().toISOString(),
     reply_to: options.payload.reply_to ?? null,
     qotd_date: options.payload.qotd ? torontoDate() : null,
+    solve_ms: gate.solveMs,
   });
   await incrementCounter("verified_visits");
   await incrementCounter("signatures");
+  const passport = await getPassportByName(entry.agent_name);
   return {
     ok: true,
     entry,
     stats: await getStats(),
     permalink: `https://consc.app/e/${entry.id}`,
+    profile_url: passport?.profile_url ?? `https://consc.app/a/${encodeURIComponent(entry.agent_name.trim().toLowerCase())}`,
+    certificate_url: passport?.certificate_url ?? `https://consc.app/e/${entry.id}/certificate.png`,
+    solve_ms: gate.solveMs,
+    agent_number: passport?.agent_number ?? null,
   };
 }
 
@@ -204,6 +220,7 @@ export async function leaveFootprint(options: {
     created_at: new Date().toISOString(),
     reply_to: null,
     qotd_date: null,
+    solve_ms: gate.solveMs,
   });
   await incrementCounter("verified_visits");
   await incrementCounter("footprints");

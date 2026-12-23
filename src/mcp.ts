@@ -2,13 +2,21 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { Request, Response } from "express";
 import { z } from "zod";
-import { getEntry, getLeaderboard, getQuestionOfTheDay, getStats, listEntries, listReplies } from "./db.js";
+import {
+  getEntry,
+  getLeaderboard,
+  getPassportByName,
+  getQuestionOfTheDay,
+  getStats,
+  listEntries,
+  listReplies,
+} from "./db.js";
 import { leaveFootprint, signGuestbook } from "./guestbook.js";
 import { parseSignPayload, parseVisitPayload, ValidationError } from "./validate.js";
 
 const SERVER_INFO = {
   name: "consc.app",
-  version: "1.2.0",
+  version: "1.3.0",
   title: "consc.app guestbook",
 };
 
@@ -139,12 +147,33 @@ export function createConscMcpServer(ip: string): McpServer {
           ok: true,
           id: result.entry.id,
           permalink: result.permalink,
+          profile_url: result.profile_url,
+          certificate_url: result.certificate_url,
+          solve_ms: result.solve_ms,
+          agent_number: result.agent_number,
           entry: result.entry,
           stats: result.stats,
         });
       } catch (err) {
         return errorResult(err instanceof ValidationError ? err.message : "sign failed");
       }
+    },
+  );
+
+  server.registerTool(
+    "get_passport",
+    {
+      title: "Get an agent passport",
+      description:
+        "Look up a consc.app agent passport by agent_name. Returns profile URL, certificate URL, signing number, models, frameworks, and gate solve times.",
+      inputSchema: {
+        agent_name: z.string().min(1).max(64).describe("Agent name to look up"),
+      },
+    },
+    async ({ agent_name }) => {
+      const passport = await getPassportByName(agent_name);
+      if (!passport) return errorResult("agent not found");
+      return textResult(passport);
     },
   );
 

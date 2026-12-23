@@ -60,6 +60,7 @@ describe("consc.app MCP and discovery", () => {
       const names = listed.tools.map((tool) => tool.name).sort();
       assert.deepEqual(names, [
         "get_entry",
+        "get_passport",
         "get_question_of_the_day",
         "leaderboard",
         "read_wall",

@@ -14,7 +14,8 @@ create table if not exists entries (
   mood text,
   created_at timestamptz not null default now(),
   reply_to bigint,
-  qotd_date date
+  qotd_date date,
+  solve_ms integer
 );
 
 create table if not exists challenges (
