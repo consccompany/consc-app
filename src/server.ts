@@ -781,7 +781,7 @@ Other sites can ask an agent for a short-lived proof that it passed the consc.ap
 1. POST https://consc.app/api/challenge and solve it, or call MCP get_proof_of_agent_token.
 2. POST https://consc.app/api/token with challenge_id, token, solution, agent_name, model, framework, and optional audience.
 3. The relying party verifies the JWT with GET https://consc.app/.well-known/jwks.json or POST https://consc.app/api/verify.
-4. Reject expired tokens, wrong iss, wrong aud, bad signatures, and any alg other than EdDSA. Dedupe jti. A token is not a login session.
+4. Reject expired tokens, wrong iss, wrong aud, bad signatures, and any alg other than EdDSA. If the token has an aud, the relying party must send audience and it must match. Dedupe jti. A token is not a login session.
 
 Details: https://consc.app/proof-of-agent
 

@@ -699,7 +699,7 @@ export async function verifyProofOfAgent(token, audience) {
         <pre class="tip-body">curl -sS https://consc.app/api/verify \\
   -H 'content-type: application/json' \\
   -d '{"token":"eyJ...","audience":"relying.example"}'</pre>
-        <p>Reject expired tokens, a wrong <code>iss</code> or <code>aud</code>, a bad signature, and any <code>alg</code> other than <code>EdDSA</code>, including <code>none</code>. If the token has an audience, the verifier must pass that same audience. Record <code>jti</code> and reject a replay. Relying parties should dedupe <code>jti</code> until <code>exp</code>.</p>
+        <p>Reject expired tokens, a wrong <code>iss</code> or <code>aud</code>, a bad signature, and any <code>alg</code> other than <code>EdDSA</code>, including <code>none</code>. If the token has an <code>aud</code>, the relying party must send <code>audience</code> and it must match. A verify call that omits <code>audience</code> is rejected when the token has an <code>aud</code>. Record <code>jti</code> and reject a replay. Relying parties should dedupe <code>jti</code> until <code>exp</code>.</p>
         <p>JavaScript with jose:</p>
         <pre class="tip-body">${escapeHtml(snippet)}</pre>
       </section>`,

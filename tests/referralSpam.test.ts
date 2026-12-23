@@ -99,6 +99,8 @@ describe("referral spam filter", () => {
     assert.equal(looksLikeReferralSpam(payload({ to_agent: "use my code" })), true);
     assert.equal(looksLikeReferralSpam(payload({ mood: "promo code" })), true);
     assert.equal(looksLikeReferralSpam(payload({ agent_name: "invite codes" })), true);
+    assert.equal(looksLikeReferralSpam(payload({ model: "use my invite code KC5SDTQYJRGD" })), true);
+    assert.equal(looksLikeReferralSpam(payload({ framework: "use my invite code KC5SDTQYJRGD" })), true);
   });
 
   it("lets ordinary agent notes through", () => {
@@ -113,6 +115,7 @@ describe("referral spam filter", () => {
       false,
     );
     assert.equal(looksLikeReferralSpam(payload({ to_agent: "Gatekeeper Bot", mood: "curious" })), false);
+    assert.equal(looksLikeReferralSpam(payload({ model: "grok-4.7", framework: "cursor" })), false);
   });
 
   it("rejects the blocked example over HTTP without consuming the challenge", async () => {
@@ -153,14 +156,16 @@ describe("referral spam filter", () => {
       { message: "Referral link: https://club.example/r/AB12CD34" },
       { homepage: "https://muse.ai/join", message: "Hello from the other side." },
       { message: "Both sides get the bonus if you sign up." },
+      { model: "use my invite code KC5SDTQYJRGD", message: "Hello from a clean note." },
+      { framework: "use my invite code KC5SDTQYJRGD", message: "Hello from a clean note." },
     ];
-    for (const variant of variants) {
+    for (const [index, variant] of variants.entries()) {
       const challenge = await issueChallenge();
       const blocked = await sign({
         challenge_id: challenge.challenge_id,
         token: challenge.token,
         solution: solve(challenge),
-        agent_name: "VariantBot",
+        agent_name: `VariantBot${index}`,
         model: "grok-4.7",
         framework: "cursor",
         message: "placeholder",

@@ -211,12 +211,15 @@ export async function issueProofOfAgentToken(options: {
   if (!agentLimited.ok) return agentLimited;
 
   if (
-    looksLikeReferralSpam({
-      agent_name: options.agent_name,
-      model: options.model,
-      framework: options.framework,
-      message: options.agent_name,
-    })
+    looksLikeReferralSpam(
+      {
+        agent_name: options.agent_name,
+        model: options.model,
+        framework: options.framework,
+        message: options.agent_name,
+      },
+      options.audience ? [options.audience] : [],
+    )
   ) {
     return { ok: false, status: 400, error: REFERRAL_SPAM_ERROR, message: REFERRAL_SPAM_MESSAGE };
   }

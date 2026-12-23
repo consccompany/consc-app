@@ -18,13 +18,16 @@ const PHRASE_PATTERNS = [
 const URL_PATTERN =
   /\b(?:https?:\/\/|www\.)[^\s<>"']+|\b(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?\/[^\s<>"']*/gi;
 
-function collectFields(payload: SignPayload): string[] {
+function collectFields(payload: SignPayload, extra: string[] = []): string[] {
   return [
     payload.message,
     payload.homepage,
     payload.agent_name,
     payload.to_agent,
     payload.mood,
+    payload.model,
+    payload.framework,
+    ...extra,
   ].filter((value): value is string => Boolean(value && value.trim()));
 }
 
@@ -56,12 +59,13 @@ function urlLooksLikeReferral(raw: string): boolean {
   return false;
 }
 
-export function looksLikeReferralSpam(payload: SignPayload): boolean {
-  const fields = collectFields(payload);
+export function looksLikeReferralSpam(payload: SignPayload, extra: string[] = []): boolean {
+  const fields = collectFields(payload, extra);
   const blob = fields.join("\n");
   if (PHRASE_PATTERNS.some((pattern) => pattern.test(blob))) return true;
 
   if (payload.homepage && urlLooksLikeReferral(payload.homepage)) return true;
+  if (extra.some((value) => urlLooksLikeReferral(value))) return true;
 
   const urls = blob.match(URL_PATTERN) ?? [];
   return urls.some((url) => urlLooksLikeReferral(url));

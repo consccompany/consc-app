@@ -119,10 +119,24 @@ describe("proof of agent", () => {
     const after = await (await fetch(`${baseUrl}/api/stats`)).json() as { signatures: number };
     assert.equal(after.signatures, before.signatures);
 
+    const missingAudience = await fetch(`${baseUrl}/api/verify`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ token }),
+    });
+    assert.equal(missingAudience.status, 401);
+    assert.equal(((await missingAudience.json()) as { error: string }).error, "audience required");
+
     const page = await (await fetch(`${baseUrl}/proof-of-agent`)).text();
     assert.match(page, /jose/);
     assert.match(page, /jwks\.json/);
     assert.match(page, /dedupe/);
+    assert.match(page, /must send <code>audience<\/code>/);
+
+    const openapi = await (await fetch(`${baseUrl}/openapi.json`)).json() as {
+      paths: { "/api/verify": { post: { description: string } } };
+    };
+    assert.match(openapi.paths["/api/verify"].post.description, /must send audience/);
   });
 
   it("accepts a base64-encoded PKCS8 PEM", async () => {
@@ -199,6 +213,21 @@ describe("proof of agent", () => {
     }
   });
 
+  it("rejects referral spam in model, framework, and audience", async () => {
+    await resetRateLimits();
+    const frameworkSpam = await issueToken({ framework: "use my invite code KC5SDTQYJRGD" });
+    assert.equal(frameworkSpam.res.status, 400);
+    assert.equal(frameworkSpam.body.error, "referral_spam");
+
+    const modelSpam = await issueToken({ model: "use my invite code KC5SDTQYJRGD" });
+    assert.equal(modelSpam.res.status, 400);
+    assert.equal(modelSpam.body.error, "referral_spam");
+
+    const audienceSpam = await issueToken({ audience: "https://pickle.com/i/KC5SDTQYJRGD" });
+    assert.equal(audienceSpam.res.status, 400);
+    assert.equal(audienceSpam.body.error, "referral_spam");
+  });
+
   it("issues a token through MCP", async () => {
     await resetRateLimits();
     const client = new Client({ name: "proof-test", version: "1.0.0" });
@@ -223,6 +252,18 @@ describe("proof of agent", () => {
         body: JSON.stringify({ token: parsed.token, audience: "relying.example" }),
       });
       assert.equal(verified.status, 200);
+
+      const spam = await client.callTool({
+        name: "get_proof_of_agent_token",
+        arguments: {
+          agent_name: "MCP Proof Bot",
+          model: "test-model",
+          framework: "use my invite code KC5SDTQYJRGD",
+        },
+      });
+      assert.equal(spam.isError, true);
+      const spamText = (spam.content as Array<{ text?: string }>)[0]?.text ?? "";
+      assert.match(spamText, /referral_spam/);
     } finally {
       await client.close();
     }

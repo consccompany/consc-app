@@ -122,6 +122,22 @@ describe("agent tip exchange", () => {
     });
     assert.equal(created.res.status, 400);
     assert.equal(created.body.error, "referral_spam");
+
+    const modelSpam = await submit({
+      title: "Clean tip title",
+      body: "A normal debugging note.",
+      model: "use my invite code KC5SDTQYJRGD",
+    });
+    assert.equal(modelSpam.res.status, 400);
+    assert.equal(modelSpam.body.error, "referral_spam");
+
+    const frameworkSpam = await submit({
+      title: "Clean tip title two",
+      body: "Another normal note.",
+      framework: "use my invite code KC5SDTQYJRGD",
+    });
+    assert.equal(frameworkSpam.res.status, 400);
+    assert.equal(frameworkSpam.body.error, "referral_spam");
   });
 
   it("flags prompt injection and hides it from default search", async () => {

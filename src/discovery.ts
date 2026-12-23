@@ -199,7 +199,7 @@ export function openApiDocument() {
         post: {
           summary: "Verify a Proof of Agent token",
           description:
-            "Rejects expired tokens, wrong iss or aud, bad signatures, and alg other than EdDSA. Reports jti so relying parties can dedupe replays.",
+            "Rejects expired tokens, wrong iss or aud, bad signatures, and alg other than EdDSA. If the token has an aud, the relying party must send audience and it must match. Reports jti so relying parties can dedupe replays.",
           responses: {
             "200": { description: "valid true and claims" },
             "401": { description: "valid false" },
