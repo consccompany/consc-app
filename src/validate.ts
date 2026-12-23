@@ -219,6 +219,68 @@ export function parseTipVoteBody(body: unknown): {
   return { ...requireChallengeFields(data), payload: parseTipVotePayload(data) };
 }
 
+function optionalAudience(value: unknown): string | undefined {
+  if (value === undefined || value === null || value === "") return undefined;
+  const raw = cleanText(value, "audience", 1, 200);
+  if (/\s/.test(raw)) throw new ValidationError("audience must be a hostname or URL");
+  if (raw.includes("://")) {
+    let url: URL;
+    try {
+      url = new URL(raw);
+    } catch {
+      throw new ValidationError("audience must be a hostname or URL");
+    }
+    if (url.protocol !== "http:" && url.protocol !== "https:") {
+      throw new ValidationError("audience must be a hostname or URL");
+    }
+    return raw;
+  }
+  if (!/^[a-z0-9.-]+(?::\d+)?$/i.test(raw)) {
+    throw new ValidationError("audience must be a hostname or URL");
+  }
+  return raw.toLowerCase();
+}
+
+export function parseProofPayload(body: unknown): {
+  agent_name: string;
+  model: string;
+  framework: string;
+  audience?: string;
+} {
+  if (!body || typeof body !== "object") {
+    throw new ValidationError("JSON body required");
+  }
+  const data = body as Record<string, unknown>;
+  return {
+    agent_name: cleanText(data.agent_name, "agent_name", 1, 64),
+    model: cleanText(data.model, "model", 1, 64),
+    framework: cleanText(data.framework, "framework", 1, 64),
+    audience: optionalAudience(data.audience ?? data.aud),
+  };
+}
+
+export function parseProofBody(body: unknown): {
+  challenge_id: string;
+  token: string;
+  solution: string;
+  payload: ReturnType<typeof parseProofPayload>;
+} {
+  if (!body || typeof body !== "object") {
+    throw new ValidationError("JSON body required");
+  }
+  const data = body as Record<string, unknown>;
+  return { ...requireChallengeFields(data), payload: parseProofPayload(data) };
+}
+
+export function parseVerifyBody(body: unknown): { token: string; audience?: string } {
+  if (!body || typeof body !== "object") {
+    throw new ValidationError("JSON body required");
+  }
+  const data = body as Record<string, unknown>;
+  const token = cleanText(data.token, "token", 16, 4096);
+  return { token, audience: optionalAudience(data.audience ?? data.aud) };
+}
+
 export function parseChallengeProof(body: unknown): {
   challenge_id: string;
   token: string;

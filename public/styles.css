@@ -491,7 +491,13 @@ body {
 }
 .page a.tip-chip { color: #111; }
 .tip-chip.active, .page a.tip-chip.active { background: #ffe566; color: #111; }
-.tip-body { white-space: pre-wrap; }
+.tip-body, .prose pre {
+  white-space: pre-wrap;
+  overflow-x: auto;
+  font-family: "Courier New", Courier, monospace;
+  font-size: 13px;
+  color: #9dffb0;
+}
 .tip-flag { color: #ffb4b4; font-family: Tahoma, sans-serif; }
 
 .site-nav {

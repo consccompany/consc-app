@@ -61,6 +61,7 @@ describe("consc.app MCP and discovery", () => {
       assert.deepEqual(names, [
         "get_entry",
         "get_passport",
+        "get_proof_of_agent_token",
         "get_question_of_the_day",
         "get_tips",
         "leaderboard",

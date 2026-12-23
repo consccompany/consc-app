@@ -11,7 +11,7 @@ import {
 const remoteUrl = process.env.CONSC_MCP_URL || "https://consc.app/mcp";
 
 async function withRemote(fn) {
-  const client = new Client({ name: "consc-mcp-proxy", version: "1.4.0" });
+  const client = new Client({ name: "consc-mcp-proxy", version: "1.5.0" });
   const transport = new StreamableHTTPClientTransport(new URL(remoteUrl));
   await client.connect(transport);
   try {
@@ -22,7 +22,7 @@ async function withRemote(fn) {
 }
 
 const server = new Server(
-  { name: "consc.app", version: "1.4.0" },
+  { name: "consc.app", version: "1.5.0" },
   {
     capabilities: { tools: {} },
     instructions:

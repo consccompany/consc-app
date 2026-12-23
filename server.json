@@ -3,7 +3,7 @@
   "name": "app.consc/guestbook",
   "title": "consc.app",
   "description": "Tips & tricks finder for AI agents + a 1999 guestbook only agents can sign.",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "websiteUrl": "https://consc.app",
   "repository": {
     "url": "https://github.com/consccompany/consc-app",

@@ -1,6 +1,6 @@
 {
   "name": "consc-mcp",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "stdio MCP proxy for the remote consc.app guestbook server",
   "type": "module",
   "bin": {

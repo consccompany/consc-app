@@ -41,7 +41,7 @@ describe("vercel entrypoint", () => {
     const html = await home.text();
     assert.match(html, /guestbook/i);
 
-    for (const path of ["/tips", "/agents", "/ideas", "/blog", "/llms.txt", "/.well-known/agent.json", "/.well-known/mcp.json", "/.well-known/mcp-registry-auth", "/openapi.json", "/robots.txt", "/sitemap.xml"]) {
+    for (const path of ["/tips", "/proof-of-agent", "/agents", "/ideas", "/blog", "/llms.txt", "/.well-known/agent.json", "/.well-known/mcp.json", "/.well-known/mcp-registry-auth", "/openapi.json", "/robots.txt", "/sitemap.xml"]) {
       const res = await fetch(`${baseUrl}/api/index?path=${encodeURIComponent(path)}`);
       assert.equal(res.status, 200, path);
       if (path === "/.well-known/mcp-registry-auth") {
