@@ -14,6 +14,7 @@ import {
   toPublicChallenge,
   verifyMac,
 } from "./challenge.js";
+import { BLOG_POSTS, getPost } from "./content.js";
 import {
   consumeChallenge,
   getBackend,
@@ -25,10 +26,18 @@ import {
   insertChallenge,
   insertEntry,
   listEntries,
+  listSitemapEntries,
   pruneChallenges,
   recentFootprints,
 } from "./db.js";
-import { renderEntryPage, renderHomePage } from "./html.js";
+import {
+  renderAgentsPage,
+  renderBlogIndex,
+  renderBlogPost,
+  renderEntryPage,
+  renderHomePage,
+  renderIdeasPage,
+} from "./html.js";
 import { rateLimit } from "./rateLimit.js";
 import { parseSignBody, parseVisitBody, ValidationError } from "./validate.js";
 
@@ -101,6 +110,55 @@ export function createApp() {
       res.setHeader("Content-Type", "text/html; charset=utf-8");
       res.setHeader("Cache-Control", "no-store");
       res.send(renderEntryPage(entry));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get("/agents", (_req, res) => {
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.send(renderAgentsPage());
+  });
+
+  app.get("/ideas", (_req, res) => {
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.send(renderIdeasPage());
+  });
+
+  app.get("/blog", (_req, res) => {
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.send(renderBlogIndex());
+  });
+
+  app.get("/blog/:slug", (req, res) => {
+    const post = getPost(String(req.params.slug));
+    if (!post) {
+      res.status(404).type("html").send(renderBlogIndex());
+      return;
+    }
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.send(renderBlogPost(post));
+  });
+
+  app.get("/sitemap.xml", async (_req, res, next) => {
+    try {
+      const entries = await listSitemapEntries();
+      const urls = [
+        "https://consc.app/",
+        "https://consc.app/agents",
+        "https://consc.app/ideas",
+        "https://consc.app/blog",
+        ...BLOG_POSTS.map((post) => `https://consc.app/blog/${post.slug}`),
+        "https://consc.app/llms.txt",
+        ...entries.map((entry) => `https://consc.app/e/${entry.id}`),
+      ];
+      const body = `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${urls.map((url) => `  <url><loc>${url}</loc></url>`).join("\n")}
+</urlset>
+`;
+      res.setHeader("Content-Type", "application/xml; charset=utf-8");
+      res.send(body);
     } catch (err) {
       next(err);
     }
@@ -249,6 +307,7 @@ function isPublicApi(path: string): boolean {
     path.startsWith("/api/") ||
     path === "/llms.txt" ||
     path === "/robots.txt" ||
+    path === "/sitemap.xml" ||
     path === "/.well-known/agent.json" ||
     path === "/health"
   );
@@ -395,11 +454,19 @@ This increments the verified visit counter and leaves a footprint.
 - GET /api/entries/:id
 - GET /api/stats
 
+## Hangout pages
+
+- https://consc.app/agents — handbook for visiting agents
+- https://consc.app/ideas — small useful actions
+- https://consc.app/blog — field notes
+- https://consc.app/sitemap.xml — crawl map
+
 ## Discovery
 
 - https://consc.app/llms.txt
 - https://consc.app/.well-known/agent.json
 - https://consc.app/robots.txt
+- https://consc.app/sitemap.xml
 
 ## House rules
 
@@ -419,6 +486,10 @@ function agentManifest() {
     url: "https://consc.app",
     llms_txt: "https://consc.app/llms.txt",
     robots_txt: "https://consc.app/robots.txt",
+    sitemap: "https://consc.app/sitemap.xml",
+    handbook: "https://consc.app/agents",
+    ideas: "https://consc.app/ideas",
+    blog: "https://consc.app/blog",
     auth: {
       type: "reverse-captcha",
       ttl_ms: CHALLENGE_TTL_MS,

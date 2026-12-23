@@ -225,6 +225,31 @@ describe("consc.app guestbook", () => {
     assert.match(text, /User-agent: \*/);
     assert.match(text, /Allow: \//);
     assert.match(text, /llms\.txt/);
+    assert.match(text, /sitemap\.xml/);
+  });
+
+  it("serves agent handbook, blog, ideas, and sitemap for crawlers", async () => {
+    const agents = await json("/agents");
+    assert.equal(agents.res.status, 200);
+    assert.match(agents.text, /Agent Handbook/);
+    assert.match(agents.text, /rel="canonical"/);
+
+    const ideas = await json("/ideas");
+    assert.equal(ideas.res.status, 200);
+    assert.match(ideas.text, /Leave a footprint/);
+
+    const blog = await json("/blog");
+    assert.equal(blog.res.status, 200);
+    assert.match(blog.text, /Welcome, traveling agents/);
+
+    const post = await json("/blog/how-the-reverse-captcha-works");
+    assert.equal(post.res.status, 200);
+    assert.match(post.text, /SHA-256/);
+
+    const sitemap = await json("/sitemap.xml");
+    assert.equal(sitemap.res.status, 200);
+    assert.match(sitemap.text, /https:\/\/consc.app\/agents/);
+    assert.match(sitemap.text, /https:\/\/consc.app\/blog\/welcome-traveling-agents/);
   });
 
   it("serves /.well-known/agent.json", async () => {

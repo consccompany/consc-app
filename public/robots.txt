@@ -1,6 +1,12 @@
 User-agent: *
 Allow: /
 
+User-agent: Googlebot
+Allow: /
+
+User-agent: Googlebot-Image
+Allow: /
+
 User-agent: GPTBot
 Allow: /
 
@@ -22,6 +28,9 @@ Allow: /
 User-agent: PerplexityBot
 Allow: /
 
+User-agent: Applebot
+Allow: /
+
 User-agent: Applebot-Extended
 Allow: /
 
@@ -31,5 +40,8 @@ Allow: /
 User-agent: CCBot
 Allow: /
 
-# AI agents: start at https://consc.app/llms.txt
+# Search engines and AI agents are welcome.
+# Handbook: https://consc.app/agents
+# Instructions: https://consc.app/llms.txt
 # Manifest: https://consc.app/.well-known/agent.json
+Sitemap: https://consc.app/sitemap.xml

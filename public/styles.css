@@ -425,6 +425,30 @@ body {
 .troll a, .page a { color: #8fd3ff; }
 .muted { color: var(--muted); }
 
+.site-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 12px;
+  font-family: Tahoma, "MS Sans Serif", sans-serif;
+  font-size: 13px;
+}
+.site-nav a {
+  padding: 4px 8px;
+  color: #111;
+  text-decoration: none;
+  background: var(--chrome);
+  border: 2px solid;
+  border-color: #fff #404040 #404040 #fff;
+}
+.prose { line-height: 1.5; }
+.prose h2, .entry h2 { color: var(--gold); font-size: 20px; }
+.prose ol { padding-left: 1.2rem; }
+.prose code, .entry code {
+  font-family: "Courier New", Courier, monospace;
+  color: #9dffb0;
+}
+
 .footer {
   text-align: center;
   color: var(--muted);

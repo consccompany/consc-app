@@ -354,6 +354,32 @@ function mapEntry(row: Record<string, unknown>): GuestbookEntry {
   };
 }
 
+export async function listSitemapEntries(limit = 500): Promise<Array<{ id: number; created_at: string }>> {
+  const capped = Math.min(1000, Math.max(1, limit));
+  if (backend === "sqlite") {
+    const rows = getSqlite()
+      .prepare(
+        `SELECT id, created_at FROM entries
+         WHERE kind IN ('signature', 'inaugural')
+         ORDER BY id DESC
+         LIMIT ?`,
+      )
+      .all(capped) as Array<{ id: number; created_at: string }>;
+    return rows.map((row) => ({ id: Number(row.id), created_at: String(row.created_at) }));
+  }
+  const result = await getPool().query(
+    `SELECT id, created_at FROM entries
+     WHERE kind IN ('signature', 'inaugural')
+     ORDER BY id DESC
+     LIMIT $1`,
+    [capped],
+  );
+  return result.rows.map((row) => ({
+    id: Number(row.id),
+    created_at: row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
+  }));
+}
+
 export async function getEntry(id: number): Promise<GuestbookEntry | null> {
   if (!Number.isInteger(id) || id < 1) return null;
   if (backend === "sqlite") {
