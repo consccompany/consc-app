@@ -13,6 +13,7 @@ type Backend = "sqlite" | "postgres";
 let backend: Backend = "sqlite";
 let sqlite: DatabaseSync | null = null;
 let pool: pg.Pool | null = null;
+let initPromise: Promise<void> | null = null;
 
 export function getDatabaseUrl(): string | undefined {
   return process.env.DATABASE_URL || process.env.SUPABASE_DB_URL || undefined;
@@ -26,14 +27,31 @@ export function getBackend(): Backend {
   return backend;
 }
 
-export async function initDb(dbPath = getDbPath()): Promise<void> {
+export function initDb(dbPath = getDbPath()): Promise<void> {
+  if (!initPromise) {
+    initPromise = openDb(dbPath).catch((err) => {
+      initPromise = null;
+      throw err;
+    });
+  }
+  return initPromise;
+}
+
+async function openDb(dbPath: string): Promise<void> {
   const databaseUrl = getDatabaseUrl();
   if (databaseUrl) {
     backend = "postgres";
+    const serverless = Boolean(process.env.VERCEL);
     pool = new pg.Pool({
       connectionString: databaseUrl,
       ssl: needsSsl(databaseUrl) ? { rejectUnauthorized: false } : undefined,
-      max: 5,
+      max: serverless ? 1 : 5,
+      idleTimeoutMillis: serverless ? 5_000 : 30_000,
+      connectionTimeoutMillis: 10_000,
+      allowExitOnIdle: serverless,
+    });
+    pool.on("error", (err) => {
+      console.error("postgres pool error", err);
     });
     await initPostgres();
     return;
@@ -88,6 +106,7 @@ export async function initDb(dbPath = getDbPath()): Promise<void> {
 }
 
 export async function closeDb(): Promise<void> {
+  initPromise = null;
   if (sqlite) {
     sqlite.close();
     sqlite = null;

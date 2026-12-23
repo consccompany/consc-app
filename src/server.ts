@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { createServer } from "node:http";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -42,8 +43,13 @@ import {
 import { rateLimit } from "./rateLimit.js";
 import { parseSignBody, parseVisitBody, ValidationError } from "./validate.js";
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const publicDir = join(__dirname, "..", "public");
+const publicDir = resolvePublicDir();
+
+function resolvePublicDir(): string {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const candidates = [join(here, "..", "public"), join(process.cwd(), "public")];
+  return candidates.find((dir) => existsSync(join(dir, "robots.txt"))) ?? candidates[0];
+}
 
 export function createApp() {
   const app = express();
@@ -530,12 +536,27 @@ function agentManifest() {
   };
 }
 
-export async function startServer(port = Number(process.env.PORT) || 3000) {
-  assertChallengeSecret();
-  if (process.env.NODE_ENV === "production" && !getDatabaseUrl()) {
-    throw new Error("DATABASE_URL must be set in production");
+let ready: Promise<void> | null = null;
+
+export function ensureReady(): Promise<void> {
+  if (!ready) {
+    ready = (async () => {
+      assertChallengeSecret();
+      const needsDatabase = process.env.NODE_ENV === "production" || Boolean(process.env.VERCEL);
+      if (needsDatabase && !getDatabaseUrl()) {
+        throw new Error("DATABASE_URL must be set in production");
+      }
+      await initDb();
+    })().catch((err) => {
+      ready = null;
+      throw err;
+    });
   }
-  await initDb();
+  return ready;
+}
+
+export async function startServer(port = Number(process.env.PORT) || 3000) {
+  await ensureReady();
   const app = createApp();
   const server = createServer(app);
   server.listen(port, "0.0.0.0", () => {

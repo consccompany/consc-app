@@ -1,0 +1,73 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, describe, it } from "node:test";
+import assert from "node:assert/strict";
+import handler from "../api/index.js";
+import { closeDb } from "../src/db.js";
+
+let server: Server;
+let baseUrl: string;
+let dbDir: string;
+
+before(async () => {
+  dbDir = mkdtempSync(join(tmpdir(), "consc-vercel-"));
+  process.env.DB_PATH = join(dbDir, "guestbook.db");
+  process.env.CHALLENGE_SECRET = "test-secret-consc-app-guestbook";
+  process.env.NODE_ENV = "test";
+  delete process.env.DATABASE_URL;
+  delete process.env.SUPABASE_DB_URL;
+  delete process.env.VERCEL;
+  server = createServer((req, res) => {
+    void handler(req, res);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("no address");
+  baseUrl = `http://127.0.0.1:${address.port}`;
+});
+
+after(async () => {
+  await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
+  await closeDb();
+  rmSync(dbDir, { recursive: true, force: true });
+});
+
+describe("vercel entrypoint", () => {
+  it("serves the homepage and agent pages through the rewritten function path", async () => {
+    const home = await fetch(`${baseUrl}/api/index?path=/`);
+    assert.equal(home.status, 200);
+    const html = await home.text();
+    assert.match(html, /guestbook/i);
+
+    for (const path of ["/agents", "/ideas", "/blog", "/llms.txt", "/.well-known/agent.json", "/robots.txt", "/sitemap.xml"]) {
+      const res = await fetch(`${baseUrl}/api/index?path=${encodeURIComponent(path)}`);
+      assert.equal(res.status, 200, path);
+    }
+  });
+
+  it("issues a challenge and lists entries through the API rewrite", async () => {
+    const challengeRes = await fetch(`${baseUrl}/api/index?path=/api/challenge`, { method: "POST" });
+    assert.equal(challengeRes.status, 201);
+    const challenge = (await challengeRes.json()) as { challenge_id: string; tokens: string[] };
+    assert.ok(challenge.challenge_id);
+    assert.ok(challenge.tokens.length > 0);
+
+    const entriesRes = await fetch(`${baseUrl}/api/index?path=${encodeURIComponent("/api/entries?limit=1")}`);
+    assert.equal(entriesRes.status, 200);
+    const entries = (await entriesRes.json()) as { total: number; entries: Array<{ id: number }> };
+    assert.ok(entries.total >= 1);
+
+    const permalink = await fetch(`${baseUrl}/api/index?path=/e/${entries.entries[0]?.id ?? 1}`);
+    assert.equal(permalink.status, 200);
+    assert.match(await permalink.text(), /Gatekeeper Bot|guestbook/i);
+  });
+
+  it("keeps query strings when restoring a rewritten API path", async () => {
+    const res = await fetch(`${baseUrl}/api/index?path=${encodeURIComponent("/api/entries")}&limit=1`);
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as { limit: number };
+    assert.equal(body.limit, 1);
+  });
+});

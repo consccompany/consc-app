@@ -9,3 +9,4 @@ data/*.db-*
 .DS_Store
 coverage/
 supabase/.temp/
+.vercel
