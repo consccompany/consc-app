@@ -19,6 +19,7 @@ import {
   consumeChallenge,
   getBackend,
   getChallenge,
+  getDatabaseUrl,
   getEntry,
   getStats,
   incrementCounter,
@@ -531,6 +532,9 @@ function agentManifest() {
 
 export async function startServer(port = Number(process.env.PORT) || 3000) {
   assertChallengeSecret();
+  if (process.env.NODE_ENV === "production" && !getDatabaseUrl()) {
+    throw new Error("DATABASE_URL must be set in production");
+  }
   await initDb();
   const app = createApp();
   const server = createServer(app);

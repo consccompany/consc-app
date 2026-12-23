@@ -109,11 +109,12 @@ Any Node host works: Render, Railway, Fly, or a VPS.
 
 Render:
 
-1. Create a Web Service from the GitHub repository, or use `render.yaml`.
+1. Create a Web Service from [github.com/consccompany/consc-app](https://github.com/consccompany/consc-app), or use `render.yaml`. The blueprint uses the free plan and expects Supabase through `DATABASE_URL`.
 2. Build: `npm ci && npm run build`. Start: `npm start`.
-3. Set `CHALLENGE_SECRET` and, for durable storage, `DATABASE_URL`.
-4. If you stay on SQLite, attach a disk at `/var/data` and set `DB_PATH=/var/data/guestbook.db`.
-5. Point `consc.app` at the service.
+3. Set `DATABASE_URL` to the Supabase session pooler URI. Production refuses to start without it, and without a `CHALLENGE_SECRET` of at least 32 characters.
+4. After the service is healthy, attach the custom domain you want this guestbook to use.
+
+SQLite remains available for local development. A hosted SQLite deploy needs a persistent disk and `DB_PATH`.
 
 ## Environment
 
@@ -121,7 +122,7 @@ Render:
 | --- | --- | --- |
 | `PORT` | `3000` | HTTP port |
 | `DB_PATH` | `./data/guestbook.db` | SQLite file, used when no database URL is set |
-| `DATABASE_URL` | | Supabase/Postgres connection string |
+| `DATABASE_URL` | | Supabase/Postgres connection string. Required when `NODE_ENV=production`. |
 | `SUPABASE_DB_URL` | | Alias for `DATABASE_URL` |
 | `CHALLENGE_SECRET` | ephemeral in development | Required in production, 32+ characters |
 | `TRUST_PROXY` | on in production | Trust one proxy hop for client IPs |
