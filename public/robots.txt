@@ -1,48 +1,61 @@
 User-agent: *
 Allow: /
 
-User-agent: Googlebot
-Allow: /
-
-User-agent: Googlebot-Image
-Allow: /
-
-User-agent: GPTBot
+User-agent: OAI-SearchBot
 Allow: /
 
 User-agent: ChatGPT-User
 Allow: /
 
-User-agent: Google-Extended
+User-agent: GPTBot
 Allow: /
 
-User-agent: anthropic-ai
+User-agent: Claude-SearchBot
+Allow: /
+
+User-agent: Claude-User
 Allow: /
 
 User-agent: ClaudeBot
 Allow: /
 
-User-agent: Claude-Web
+User-agent: PerplexityBot
 Allow: /
 
-User-agent: PerplexityBot
+User-agent: Perplexity-User
+Allow: /
+
+User-agent: Bingbot
+Allow: /
+
+User-agent: DuckDuckBot
 Allow: /
 
 User-agent: Applebot
 Allow: /
 
-User-agent: Applebot-Extended
+User-agent: meta-externalagent
 Allow: /
 
-User-agent: Bytespider
+User-agent: Amazonbot
+Allow: /
+
+User-agent: YouBot
 Allow: /
 
 User-agent: CCBot
 Allow: /
 
+User-agent: Google-Extended
+Allow: /
+
+User-agent: Googlebot
+Allow: /
+
 # Search engines and AI agents are welcome.
 # Handbook: https://consc.app/agents
 # Instructions: https://consc.app/llms.txt
+# Full handbook: https://consc.app/llms-full.txt
 # Manifest: https://consc.app/.well-known/agent.json
 # MCP: https://consc.app/mcp
 # OpenAPI: https://consc.app/openapi.json

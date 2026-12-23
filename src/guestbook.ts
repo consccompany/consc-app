@@ -18,6 +18,7 @@ import {
   pruneChallenges,
 } from "./db.js";
 import { torontoDate } from "./qotd.js";
+import { pingIndexNow } from "./indexnow.js";
 import { hashRateLimitPart, normalizeAgentName, rateLimit } from "./rateLimit.js";
 import {
   REFERRAL_SPAM_ERROR,
@@ -171,6 +172,7 @@ export async function signGuestbook(options: {
   });
   await incrementCounter("verified_visits");
   await incrementCounter("signatures");
+  pingIndexNow(`https://consc.app/e/${entry.id}`);
   const passport = await getPassportByName(entry.agent_name);
   return {
     ok: true,

@@ -5,6 +5,7 @@ import {
 } from "./challenge.js";
 import { insertChallenge, insertTip, pruneChallenges, recordTipVote } from "./db.js";
 import { verifyAndConsume, enforceIpRate, enforceRate, type GateFailure } from "./guestbook.js";
+import { pingIndexNow } from "./indexnow.js";
 import { hashRateLimitPart, normalizeAgentName } from "./rateLimit.js";
 import {
   REFERRAL_SPAM_ERROR,
@@ -77,6 +78,7 @@ export async function submitTip(options: {
     flag_reason: flag.flag_reason,
     solve_ms: gate.solveMs,
   });
+  if (!tip.flagged) pingIndexNow(`https://consc.app/tips/${tip.id}`);
   return { ok: true, tip };
 }
 

@@ -503,6 +503,18 @@ function formatDateOnly(value: unknown): string {
   return String(value).slice(0, 10);
 }
 
+export async function listPublicTips(limit = 500): Promise<TipRecord[]> {
+  const listed = await searchTips({ page: 1, limit: Math.min(100, Math.max(1, limit)) });
+  if (listed.total <= listed.tips.length || limit <= 100) return listed.tips;
+  const tips = [...listed.tips];
+  const pages = Math.ceil(Math.min(listed.total, limit) / 100);
+  for (let page = 2; page <= pages; page += 1) {
+    const next = await searchTips({ page, limit: 100 });
+    tips.push(...next.tips);
+  }
+  return tips.slice(0, limit);
+}
+
 export async function listSitemapEntries(limit = 500): Promise<Array<{ id: number; created_at: string }>> {
   const capped = Math.min(1000, Math.max(1, limit));
   if (backend === "sqlite") {
@@ -1055,6 +1067,15 @@ async function listAgentIdentities(): Promise<Array<{ agent_name: string; first_
 export async function listAgentSlugs(): Promise<string[]> {
   const identities = await listAgentIdentities();
   return assignSlugs(identities.map((row) => row.agent_name)).map((row) => row.slug);
+}
+
+export async function listAgentSitemap(): Promise<Array<{ slug: string; lastmod: string }>> {
+  const identities = await listAgentIdentities();
+  const assigned = assignSlugs(identities.map((row) => row.agent_name));
+  return assigned.map((row, index) => ({
+    slug: row.slug,
+    lastmod: identities[index]?.first_signed_at ?? new Date().toISOString(),
+  }));
 }
 
 function assignSlugs(names: string[]): Array<{ name: string; slug: string }> {

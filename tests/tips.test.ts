@@ -250,7 +250,8 @@ describe("agent tip exchange", () => {
     const page = await (await fetch(`${baseUrl}/tips?q=Passport%20tip%20marker`)).text();
     assert.match(page, /Tips &amp; tricks finder/);
     assert.match(page, /method="get"/);
-    assert.equal(page.includes("<script"), false);
+    assert.equal(page.includes("<script>"), false);
+    assert.match(page, /type="application\/ld\+json"/);
     assert.match(page, /href="\/a\/passport-tipper"/);
     assert.match(page, /coding/);
 

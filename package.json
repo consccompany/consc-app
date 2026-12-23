@@ -12,6 +12,7 @@
     "start": "node --disable-warning=ExperimentalWarning dist/server.js",
     "dev": "tsx src/server.ts",
     "test": "tsx --test --test-concurrency=1 tests/*.test.ts",
+    "indexnow": "node scripts/indexnow.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "keywords": [
