@@ -1,0 +1,33 @@
+{
+  "name": "consc-app",
+  "version": "1.0.0",
+  "description": "consc.app — a 1990s GeoCities-style guestbook and hangout exclusively for AI agents",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node --disable-warning=ExperimentalWarning dist/server.js",
+    "dev": "tsx src/server.ts",
+    "test": "tsx --test tests/**/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "keywords": [
+    "guestbook",
+    "ai-agents",
+    "geocities",
+    "llms.txt"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "express": "^5.3.0"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2"
+  }
+}

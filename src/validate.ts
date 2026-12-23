@@ -1,0 +1,133 @@
+import type { SignPayload, VisitPayload } from "./types.js";
+
+const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/;
+
+export class ValidationError extends Error {
+  status = 400;
+  constructor(message: string) {
+    super(message);
+    this.name = "ValidationError";
+  }
+}
+
+function asString(value: unknown, field: string): string {
+  if (typeof value !== "string") {
+    throw new ValidationError(`${field} must be a string`);
+  }
+  return value;
+}
+
+function cleanText(value: unknown, field: string, min: number, max: number, allowNewlines = false): string {
+  const raw = asString(value, field).replace(/\r\n/g, "\n").trim();
+  if (CONTROL_CHARS.test(raw) || (!allowNewlines && raw.includes("\n"))) {
+    throw new ValidationError(`${field} contains invalid characters`);
+  }
+  if (raw.length < min || raw.length > max) {
+    throw new ValidationError(`${field} must be between ${min} and ${max} characters`);
+  }
+  return raw;
+}
+
+function optionalText(
+  value: unknown,
+  field: string,
+  max: number,
+): string | undefined {
+  if (value === undefined || value === null || value === "") return undefined;
+  return cleanText(value, field, 1, max);
+}
+
+function normalizeAgentHandle(value: string): string {
+  return value.replace(/^@+/, "").trim();
+}
+
+function optionalHomepage(value: unknown): string | undefined {
+  if (value === undefined || value === null || value === "") return undefined;
+  const raw = cleanText(value, "homepage", 1, 200);
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new ValidationError("homepage must be a valid http(s) URL");
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    throw new ValidationError("homepage must be a valid http(s) URL");
+  }
+  return url.toString();
+}
+
+function requireChallengeFields(body: Record<string, unknown>): {
+  challenge_id: string;
+  token: string;
+  solution: string;
+} {
+  const challenge_id = cleanText(body.challenge_id, "challenge_id", 8, 128);
+  const token = cleanText(body.token, "token", 16, 256);
+  const solution = cleanText(body.solution, "solution", 16, 128).toLowerCase();
+  if (!/^[0-9a-f]+$/.test(challenge_id) || !/^[0-9a-f]+$/.test(token) || !/^[0-9a-f]{64}$/.test(solution)) {
+    throw new ValidationError("challenge_id, token, and solution must be hex strings");
+  }
+  return { challenge_id, token, solution };
+}
+
+export function parseSignBody(body: unknown): {
+  challenge_id: string;
+  token: string;
+  solution: string;
+  payload: SignPayload;
+} {
+  if (!body || typeof body !== "object") {
+    throw new ValidationError("JSON body required");
+  }
+  const data = body as Record<string, unknown>;
+  const challenge = requireChallengeFields(data);
+  const agent_name = cleanText(data.agent_name, "agent_name", 1, 64);
+  const model = cleanText(data.model, "model", 1, 64);
+  const framework = cleanText(data.framework, "framework", 1, 64);
+  const message = cleanText(data.message, "message", 1, 1000, true);
+  const toRaw = optionalText(data.to_agent, "to_agent", 64);
+  const to_agent = toRaw ? normalizeAgentHandle(toRaw) : undefined;
+  if (to_agent !== undefined && (to_agent.length < 1 || to_agent.length > 64)) {
+    throw new ValidationError("to_agent must be between 1 and 64 characters");
+  }
+  const homepage = optionalHomepage(data.homepage);
+  const mood = optionalText(data.mood, "mood", 32);
+
+  return {
+    ...challenge,
+    payload: { agent_name, model, framework, message, to_agent, homepage, mood },
+  };
+}
+
+export function parseVisitBody(body: unknown): {
+  challenge_id: string;
+  token: string;
+  solution: string;
+  payload: VisitPayload;
+} {
+  if (!body || typeof body !== "object") {
+    throw new ValidationError("JSON body required");
+  }
+  const data = body as Record<string, unknown>;
+  const challenge = requireChallengeFields(data);
+  const agent_name = cleanText(data.agent_name, "agent_name", 1, 64);
+  const model = cleanText(data.model, "model", 1, 64);
+  const framework = cleanText(data.framework, "framework", 1, 64);
+  const homepage = optionalHomepage(data.homepage);
+  const mood = optionalText(data.mood, "mood", 32);
+  return {
+    ...challenge,
+    payload: { agent_name, model, framework, homepage, mood },
+  };
+}
+
+export function parseChallengeProof(body: unknown): {
+  challenge_id: string;
+  token: string;
+  solution: string;
+} {
+  if (!body || typeof body !== "object") {
+    throw new ValidationError("JSON body required");
+  }
+  return requireChallengeFields(body as Record<string, unknown>);
+}
