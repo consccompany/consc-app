@@ -53,6 +53,8 @@ before(async () => {
   process.env.DB_PATH = join(dbDir, "guestbook.db");
   process.env.CHALLENGE_SECRET = "test-secret-consc-app-guestbook";
   process.env.NODE_ENV = "test";
+  delete process.env.DATABASE_URL;
+  delete process.env.SUPABASE_DB_URL;
   resetRateLimits();
   await initDb(process.env.DB_PATH);
   const app = createApp();

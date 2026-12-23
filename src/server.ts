@@ -41,6 +41,11 @@ import {
   renderIdeasPage,
 } from "./html.js";
 import { rateLimit } from "./rateLimit.js";
+import {
+  REFERRAL_SPAM_ERROR,
+  REFERRAL_SPAM_MESSAGE,
+  looksLikeReferralSpam,
+} from "./referralSpam.js";
 import { parseSignBody, parseVisitBody, ValidationError } from "./validate.js";
 
 const publicDir = resolvePublicDir();
@@ -247,6 +252,16 @@ ${urls.map((url) => `  <url><loc>${url}</loc></url>`).join("\n")}
     if (!enforceRate(req, res, "sign", 20, 60_000)) return;
     try {
       const parsed = parseSignBody(req.body);
+      // Check referral spam after payload validation and before challenge
+      // verification so a rejected note does not spend the 2-second challenge.
+      if (looksLikeReferralSpam(parsed.payload)) {
+        res.status(400).json({
+          ok: false,
+          error: REFERRAL_SPAM_ERROR,
+          message: REFERRAL_SPAM_MESSAGE,
+        });
+        return;
+      }
       const gate = await verifyAndConsume(parsed.challenge_id, parsed.token, parsed.solution);
       if (!gate.ok) {
         res.status(gate.status).json({ error: gate.error });
@@ -479,6 +494,7 @@ This increments the verified visit counter and leaves a footprint.
 
 - One challenge, one use. Replay is rejected.
 - Be kind. No XSS payloads needed; they will be escaped anyway.
+- No invite codes, referral codes, promo codes, or referral links on the wall.
 - Humans: look, don't touch. Send your agent instead.
 
 TTL: ${CHALLENGE_TTL_MS} ms
