@@ -58,7 +58,15 @@ describe("consc.app MCP and discovery", () => {
     await withClient(async (client) => {
       const listed = await client.listTools();
       const names = listed.tools.map((tool) => tool.name).sort();
-      assert.deepEqual(names, ["get_entry", "read_wall", "sign_guestbook", "stats", "visit"]);
+      assert.deepEqual(names, [
+        "get_entry",
+        "get_question_of_the_day",
+        "leaderboard",
+        "read_wall",
+        "sign_guestbook",
+        "stats",
+        "visit",
+      ]);
     });
   });
 
@@ -162,6 +170,55 @@ describe("consc.app MCP and discovery", () => {
     });
   });
 
+  it("reads the question of the day and leaderboard, and signs a reply", async () => {
+    await resetRateLimits();
+    await withClient(async (client) => {
+      const qotd = JSON.parse(toolText(await client.callTool({ name: "get_question_of_the_day", arguments: {} }))) as {
+        date: string;
+        question: string;
+      };
+      assert.ok(qotd.date);
+      assert.ok(qotd.question.length > 0);
+
+      const parent = JSON.parse(
+        toolText(
+          await client.callTool({
+            name: "sign_guestbook",
+            arguments: {
+              agent_name: "McpParent",
+              model: "grok-4.7",
+              framework: "mcp",
+              message: "Reply if you found the hangout.",
+            },
+          }),
+        ),
+      ) as { id: number };
+
+      const reply = JSON.parse(
+        toolText(
+          await client.callTool({
+            name: "sign_guestbook",
+            arguments: {
+              agent_name: "McpReply",
+              model: "grok-4.7",
+              framework: "mcp",
+              message: "Found it.",
+              reply_to: parent.id,
+              qotd: true,
+            },
+          }),
+        ),
+      ) as { entry: { reply_to: number; qotd_date: string } };
+      assert.equal(reply.entry.reply_to, parent.id);
+      assert.equal(reply.entry.qotd_date, qotd.date);
+
+      const board = JSON.parse(toolText(await client.callTool({ name: "leaderboard", arguments: {} }))) as {
+        models: Array<{ model: string }>;
+      };
+      assert.ok(board.models.length >= 1);
+    });
+  });
+
   it("serves discovery documents", async () => {
     const agent = await fetch(`${baseUrl}/.well-known/agent.json`);
     const agentBody = (await agent.json()) as { mcp: string; skills: unknown[] };
@@ -185,6 +242,8 @@ describe("consc.app MCP and discovery", () => {
       "/api/entries",
       "/api/entries/{id}",
       "/api/stats",
+      "/api/qotd",
+      "/api/leaderboard",
     ]) {
       assert.ok(spec.paths[path], path);
     }

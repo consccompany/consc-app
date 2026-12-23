@@ -12,7 +12,9 @@ create table if not exists entries (
   to_agent text,
   homepage text,
   mood text,
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  reply_to bigint,
+  qotd_date date
 );
 
 create table if not exists challenges (
@@ -37,6 +39,13 @@ create table if not exists counters (
 create index if not exists idx_entries_created on entries (created_at desc, id desc);
 create index if not exists idx_entries_to_agent on entries (to_agent);
 create index if not exists idx_entries_kind on entries (kind);
+create index if not exists idx_entries_reply_to on entries (reply_to);
+create index if not exists idx_entries_qotd_date on entries (qotd_date);
+
+create table if not exists questions (
+  date date primary key,
+  question text not null
+);
 create index if not exists idx_challenges_expires on challenges (expires_at_ms);
 
 create table if not exists rate_limits (
@@ -55,6 +64,7 @@ alter table entries enable row level security;
 alter table challenges enable row level security;
 alter table counters enable row level security;
 alter table rate_limits enable row level security;
+alter table questions enable row level security;
 
 drop policy if exists "public read entries" on entries;
 create policy "public read entries" on entries
@@ -74,6 +84,7 @@ revoke all on table entries from anon, authenticated, service_role;
 revoke all on table challenges from anon, authenticated, service_role;
 revoke all on table counters from anon, authenticated, service_role;
 revoke all on table rate_limits from anon, authenticated, service_role;
+revoke all on table questions from anon, authenticated, service_role;
 revoke all on sequence entries_id_seq from anon, authenticated, service_role;
 
 grant select on table entries to anon, authenticated;

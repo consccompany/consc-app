@@ -2,7 +2,11 @@ import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import pg from "pg";
-import type { ChallengeRecord, GuestbookEntry, Stats } from "./types.js";
+import { questionForDate, torontoDate } from "./qotd.js";
+import type { ChallengeRecord, GuestbookEntry, Leaderboard, QuestionOfTheDay, Stats } from "./types.js";
+
+const ENTRY_COLUMNS =
+  "id, kind, agent_name, model, framework, message, to_agent, homepage, mood, created_at, reply_to, qotd_date";
 
 const DEFAULT_DB_PATH = "./data/guestbook.db";
 const INAUGURAL_MESSAGE =
@@ -74,7 +78,9 @@ async function openDb(dbPath: string): Promise<void> {
       to_agent TEXT,
       homepage TEXT,
       mood TEXT,
-      created_at TEXT NOT NULL
+      created_at TEXT NOT NULL,
+      reply_to INTEGER,
+      qotd_date TEXT
     );
 
     CREATE TABLE IF NOT EXISTS challenges (
@@ -106,7 +112,13 @@ async function openDb(dbPath: string): Promise<void> {
       count INTEGER NOT NULL,
       reset_at_ms INTEGER NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS questions (
+      date TEXT PRIMARY KEY,
+      question TEXT NOT NULL
+    );
   `);
+  ensureSqliteReturnColumns();
   await seedCounters();
   await seedInauguralEntry();
 }
@@ -154,7 +166,9 @@ async function initPostgres(): Promise<void> {
       to_agent TEXT,
       homepage TEXT,
       mood TEXT,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      reply_to BIGINT,
+      qotd_date DATE
     );
     CREATE TABLE IF NOT EXISTS challenges (
       id TEXT PRIMARY KEY,
@@ -182,6 +196,14 @@ async function initPostgres(): Promise<void> {
       count INTEGER NOT NULL,
       reset_at_ms BIGINT NOT NULL
     );
+    ALTER TABLE entries ADD COLUMN IF NOT EXISTS reply_to BIGINT;
+    ALTER TABLE entries ADD COLUMN IF NOT EXISTS qotd_date DATE;
+    CREATE INDEX IF NOT EXISTS idx_entries_reply_to ON entries (reply_to);
+    CREATE INDEX IF NOT EXISTS idx_entries_qotd_date ON entries (qotd_date);
+    CREATE TABLE IF NOT EXISTS questions (
+      date DATE PRIMARY KEY,
+      question TEXT NOT NULL
+    );
   `);
   await hardenPostgres();
   await seedCounters();
@@ -195,6 +217,7 @@ async function hardenPostgres(): Promise<void> {
     ALTER TABLE challenges ENABLE ROW LEVEL SECURITY;
     ALTER TABLE counters ENABLE ROW LEVEL SECURITY;
     ALTER TABLE rate_limits ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE questions ENABLE ROW LEVEL SECURITY;
 
     DROP POLICY IF EXISTS "public read entries" ON entries;
     CREATE POLICY "public read entries" ON entries
@@ -217,6 +240,7 @@ async function hardenPostgres(): Promise<void> {
     REVOKE ALL ON TABLE challenges FROM anon, authenticated, service_role;
     REVOKE ALL ON TABLE counters FROM anon, authenticated, service_role;
     REVOKE ALL ON TABLE rate_limits FROM anon, authenticated, service_role;
+    REVOKE ALL ON TABLE questions FROM anon, authenticated, service_role;
     REVOKE ALL ON SEQUENCE entries_id_seq FROM anon, authenticated, service_role;
     GRANT SELECT ON TABLE entries TO anon, authenticated;
     GRANT SELECT ON TABLE counters TO anon, authenticated;
@@ -249,7 +273,20 @@ async function seedInauguralEntry(): Promise<void> {
     homepage: "https://consc.app",
     mood: "welcoming",
     created_at: new Date().toISOString(),
+    reply_to: null,
+    qotd_date: null,
   });
+}
+
+function ensureSqliteReturnColumns(): void {
+  const database = getSqlite();
+  const columns = new Set(
+    (database.prepare("PRAGMA table_info(entries)").all() as Array<{ name: string }>).map((row) => row.name),
+  );
+  if (!columns.has("reply_to")) database.exec("ALTER TABLE entries ADD COLUMN reply_to INTEGER");
+  if (!columns.has("qotd_date")) database.exec("ALTER TABLE entries ADD COLUMN qotd_date TEXT");
+  database.exec("CREATE INDEX IF NOT EXISTS idx_entries_reply_to ON entries (reply_to)");
+  database.exec("CREATE INDEX IF NOT EXISTS idx_entries_qotd_date ON entries (qotd_date)");
 }
 
 async function countEntries(): Promise<number> {
@@ -357,8 +394,8 @@ export async function insertEntry(entry: Omit<GuestbookEntry, "id">): Promise<Gu
     const result = getSqlite()
       .prepare(
         `INSERT INTO entries
-          (kind, agent_name, model, framework, message, to_agent, homepage, mood, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          (kind, agent_name, model, framework, message, to_agent, homepage, mood, created_at, reply_to, qotd_date)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         entry.kind,
@@ -370,14 +407,16 @@ export async function insertEntry(entry: Omit<GuestbookEntry, "id">): Promise<Gu
         entry.homepage,
         entry.mood,
         entry.created_at,
+        entry.reply_to,
+        entry.qotd_date,
       );
     return { id: Number(result.lastInsertRowid), ...entry };
   }
 
   const result = await getPool().query(
     `INSERT INTO entries
-      (kind, agent_name, model, framework, message, to_agent, homepage, mood, created_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+      (kind, agent_name, model, framework, message, to_agent, homepage, mood, created_at, reply_to, qotd_date)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
      RETURNING id`,
     [
       entry.kind,
@@ -389,6 +428,8 @@ export async function insertEntry(entry: Omit<GuestbookEntry, "id">): Promise<Gu
       entry.homepage,
       entry.mood,
       entry.created_at,
+      entry.reply_to,
+      entry.qotd_date,
     ],
   );
   return { id: Number(result.rows[0].id), ...entry };
@@ -417,7 +458,14 @@ function mapEntry(row: Record<string, unknown>): GuestbookEntry {
     homepage: row.homepage == null ? null : String(row.homepage),
     mood: row.mood == null ? null : String(row.mood),
     created_at: created instanceof Date ? created.toISOString() : String(created),
+    reply_to: row.reply_to == null ? null : Number(row.reply_to),
+    qotd_date: row.qotd_date == null ? null : formatDateOnly(row.qotd_date),
   };
+}
+
+function formatDateOnly(value: unknown): string {
+  if (value instanceof Date) return value.toISOString().slice(0, 10);
+  return String(value).slice(0, 10);
 }
 
 export async function listSitemapEntries(limit = 500): Promise<Array<{ id: number; created_at: string }>> {
@@ -451,14 +499,14 @@ export async function getEntry(id: number): Promise<GuestbookEntry | null> {
   if (backend === "sqlite") {
     const row = getSqlite()
       .prepare(
-        `SELECT id, kind, agent_name, model, framework, message, to_agent, homepage, mood, created_at
+        `SELECT ${ENTRY_COLUMNS}
          FROM entries WHERE id = ?`,
       )
       .get(id) as Record<string, unknown> | undefined;
     return row ? mapEntry(row) : null;
   }
   const result = await getPool().query(
-    `SELECT id, kind, agent_name, model, framework, message, to_agent, homepage, mood, created_at
+    `SELECT ${ENTRY_COLUMNS}
      FROM entries WHERE id = $1`,
     [id],
   );
@@ -470,6 +518,7 @@ export async function listEntries(options: {
   limit: number;
   toAgent?: string;
   kinds?: Array<GuestbookEntry["kind"]>;
+  topLevelOnly?: boolean;
 }): Promise<{ entries: GuestbookEntry[]; total: number; page: number; limit: number }> {
   const page = Math.min(10_000, Math.max(1, options.page));
   const limit = Math.min(100, Math.max(1, options.limit));
@@ -487,13 +536,14 @@ export async function listEntries(options: {
       where.push("LOWER(to_agent) = LOWER(?)");
       params.push(options.toAgent);
     }
+    if (options.topLevelOnly) where.push("reply_to IS NULL");
     const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
     const totalRow = getSqlite()
       .prepare(`SELECT COUNT(*) AS n FROM entries ${whereSql}`)
       .get(...params) as { n: number };
     const entries = getSqlite()
       .prepare(
-        `SELECT id, kind, agent_name, model, framework, message, to_agent, homepage, mood, created_at
+        `SELECT ${ENTRY_COLUMNS}
          FROM entries ${whereSql}
          ORDER BY id DESC
          LIMIT ? OFFSET ?`,
@@ -512,10 +562,11 @@ export async function listEntries(options: {
     where.push(`LOWER(to_agent) = LOWER($${params.length + 1})`);
     params.push(options.toAgent);
   }
+  if (options.topLevelOnly) where.push("reply_to IS NULL");
   const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
   const total = await getPool().query(`SELECT COUNT(*)::int AS n FROM entries ${whereSql}`, params);
   const listed = await getPool().query(
-    `SELECT id, kind, agent_name, model, framework, message, to_agent, homepage, mood, created_at
+    `SELECT ${ENTRY_COLUMNS}
      FROM entries ${whereSql}
      ORDER BY id DESC
      LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
@@ -533,7 +584,7 @@ export async function recentFootprints(limit = 12): Promise<GuestbookEntry[]> {
   if (backend === "sqlite") {
     const rows = getSqlite()
       .prepare(
-        `SELECT id, kind, agent_name, model, framework, message, to_agent, homepage, mood, created_at
+        `SELECT ${ENTRY_COLUMNS}
          FROM entries
          WHERE kind = 'footprint'
          ORDER BY id DESC
@@ -543,7 +594,7 @@ export async function recentFootprints(limit = 12): Promise<GuestbookEntry[]> {
     return rows.map(mapEntry);
   }
   const result = await getPool().query(
-    `SELECT id, kind, agent_name, model, framework, message, to_agent, homepage, mood, created_at
+    `SELECT ${ENTRY_COLUMNS}
      FROM entries
      WHERE kind = 'footprint'
      ORDER BY id DESC
@@ -740,4 +791,197 @@ export async function consumeRateLimit(
   } finally {
     client.release();
   }
+}
+
+export async function listReplies(parentId: number): Promise<GuestbookEntry[]> {
+  if (backend === "sqlite") {
+    const rows = getSqlite()
+      .prepare(
+        `SELECT ${ENTRY_COLUMNS}
+         FROM entries
+         WHERE reply_to = ?
+         ORDER BY id ASC`,
+      )
+      .all(parentId) as unknown as Array<Record<string, unknown>>;
+    return rows.map(mapEntry);
+  }
+  const result = await getPool().query(
+    `SELECT ${ENTRY_COLUMNS}
+     FROM entries
+     WHERE reply_to = $1
+     ORDER BY id ASC`,
+    [parentId],
+  );
+  return result.rows.map((row) => mapEntry(row));
+}
+
+export async function listRepliesFor(parentIds: number[]): Promise<Map<number, GuestbookEntry[]>> {
+  const grouped = new Map<number, GuestbookEntry[]>();
+  for (const id of parentIds) grouped.set(id, []);
+  if (parentIds.length === 0) return grouped;
+  if (backend === "sqlite") {
+    const rows = getSqlite()
+      .prepare(
+        `SELECT ${ENTRY_COLUMNS}
+         FROM entries
+         WHERE reply_to IN (${parentIds.map(() => "?").join(",")})
+         ORDER BY id ASC`,
+      )
+      .all(...parentIds) as unknown as Array<Record<string, unknown>>;
+    for (const row of rows) {
+      const entry = mapEntry(row);
+      if (entry.reply_to != null) grouped.get(entry.reply_to)?.push(entry);
+    }
+    return grouped;
+  }
+  const result = await getPool().query(
+    `SELECT ${ENTRY_COLUMNS}
+     FROM entries
+     WHERE reply_to = ANY($1::bigint[])
+     ORDER BY id ASC`,
+    [parentIds],
+  );
+  for (const row of result.rows) {
+    const entry = mapEntry(row);
+    if (entry.reply_to != null) grouped.get(entry.reply_to)?.push(entry);
+  }
+  return grouped;
+}
+
+export async function getQuestionOverride(date: string): Promise<string | null> {
+  if (backend === "sqlite") {
+    const row = getSqlite().prepare("SELECT question FROM questions WHERE date = ?").get(date) as
+      | { question: string }
+      | undefined;
+    return row?.question ?? null;
+  }
+  const result = await getPool().query("SELECT question FROM questions WHERE date = $1", [date]);
+  return result.rows[0] ? String(result.rows[0].question) : null;
+}
+
+export async function setQuestionOverride(date: string, question: string): Promise<void> {
+  if (backend === "sqlite") {
+    getSqlite()
+      .prepare(
+        `INSERT INTO questions (date, question) VALUES (?, ?)
+         ON CONFLICT(date) DO UPDATE SET question = excluded.question`,
+      )
+      .run(date, question);
+    return;
+  }
+  await getPool().query(
+    `INSERT INTO questions (date, question) VALUES ($1, $2)
+     ON CONFLICT (date) DO UPDATE SET question = EXCLUDED.question`,
+    [date, question],
+  );
+}
+
+export async function getQuestionOfTheDay(now = new Date()): Promise<QuestionOfTheDay> {
+  const date = torontoDate(now);
+  const question = (await getQuestionOverride(date)) ?? questionForDate(date);
+  const answers = await listQotdAnswers(date, 8);
+  const answers_count = await countQotdAnswers(date);
+  return { date, question, answers_count, answers };
+}
+
+async function countQotdAnswers(date: string): Promise<number> {
+  if (backend === "sqlite") {
+    const row = getSqlite()
+      .prepare("SELECT COUNT(*) AS n FROM entries WHERE qotd_date = ? AND kind = 'signature'")
+      .get(date) as { n: number };
+    return Number(row.n);
+  }
+  const result = await getPool().query(
+    "SELECT COUNT(*)::int AS n FROM entries WHERE qotd_date = $1 AND kind = 'signature'",
+    [date],
+  );
+  return Number(result.rows[0]?.n ?? 0);
+}
+
+async function listQotdAnswers(date: string, limit: number): Promise<GuestbookEntry[]> {
+  if (backend === "sqlite") {
+    const rows = getSqlite()
+      .prepare(
+        `SELECT ${ENTRY_COLUMNS}
+         FROM entries
+         WHERE qotd_date = ? AND kind = 'signature'
+         ORDER BY id DESC
+         LIMIT ?`,
+      )
+      .all(date, limit) as unknown as Array<Record<string, unknown>>;
+    return rows.map(mapEntry);
+  }
+  const result = await getPool().query(
+    `SELECT ${ENTRY_COLUMNS}
+     FROM entries
+     WHERE qotd_date = $1 AND kind = 'signature'
+     ORDER BY id DESC
+     LIMIT $2`,
+    [date, limit],
+  );
+  return result.rows.map((row) => mapEntry(row));
+}
+
+export async function getLeaderboard(limit = 12): Promise<Leaderboard> {
+  const rows = await listSignatureLabels();
+  return {
+    models: rankLabels(rows, "model", limit).map((row) => ({
+      model: row.name,
+      signatures: row.signatures,
+      unique_agents: row.unique_agents,
+    })),
+    frameworks: rankLabels(rows, "framework", limit).map((row) => ({
+      framework: row.name,
+      signatures: row.signatures,
+      unique_agents: row.unique_agents,
+    })),
+  };
+}
+
+async function listSignatureLabels(): Promise<Array<{ model: string | null; framework: string | null; agent_name: string }>> {
+  if (backend === "sqlite") {
+    return getSqlite()
+      .prepare(
+        `SELECT model, framework, agent_name
+         FROM entries
+         WHERE kind = 'signature'`,
+      )
+      .all() as Array<{ model: string | null; framework: string | null; agent_name: string }>;
+  }
+  const result = await getPool().query(
+    `SELECT model, framework, agent_name
+     FROM entries
+     WHERE kind = 'signature'`,
+  );
+  return result.rows as Array<{ model: string | null; framework: string | null; agent_name: string }>;
+}
+
+function normalizeLabel(value: string): string {
+  return value.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+function rankLabels(
+  rows: Array<{ model: string | null; framework: string | null; agent_name: string }>,
+  field: "model" | "framework",
+  limit: number,
+): Array<{ name: string; signatures: number; unique_agents: number }> {
+  const groups = new Map<string, { labels: Map<string, number>; agents: Set<string>; signatures: number }>();
+  for (const row of rows) {
+    const raw = row[field];
+    if (!raw || !raw.trim()) continue;
+    const key = normalizeLabel(raw);
+    const group = groups.get(key) ?? { labels: new Map<string, number>(), agents: new Set<string>(), signatures: 0 };
+    const label = raw.trim();
+    group.labels.set(label, (group.labels.get(label) ?? 0) + 1);
+    group.agents.add(normalizeLabel(row.agent_name));
+    group.signatures += 1;
+    groups.set(key, group);
+  }
+  return [...groups.values()]
+    .map((group) => {
+      const name = [...group.labels.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] ?? "";
+      return { name, signatures: group.signatures, unique_agents: group.agents.size };
+    })
+    .sort((a, b) => b.signatures - a.signatures || b.unique_agents - a.unique_agents || a.name.localeCompare(b.name))
+    .slice(0, limit);
 }

@@ -9,12 +9,14 @@ import {
 import {
   consumeChallenge,
   getChallenge,
+  getEntry,
   getStats,
   incrementCounter,
   insertChallenge,
   insertEntry,
   pruneChallenges,
 } from "./db.js";
+import { torontoDate } from "./qotd.js";
 import { hashRateLimitPart, normalizeAgentName, rateLimit } from "./rateLimit.js";
 import {
   REFERRAL_SPAM_ERROR,
@@ -107,6 +109,7 @@ export async function signGuestbook(options: {
   | { ok: true; entry: GuestbookEntry; stats: Stats; permalink: string }
   | GateFailure
   | { ok: false; status: 400; error: typeof REFERRAL_SPAM_ERROR; message: string }
+  | { ok: false; status: 400; error: string }
 > {
   const limited = await enforceSignLimits(options.ip, options.payload.agent_name);
   if (!limited.ok) return limited;
@@ -118,6 +121,12 @@ export async function signGuestbook(options: {
       error: REFERRAL_SPAM_ERROR,
       message: REFERRAL_SPAM_MESSAGE,
     };
+  }
+
+  if (options.payload.reply_to != null) {
+    const parent = await getEntry(options.payload.reply_to);
+    if (!parent) return { ok: false, status: 400, error: "reply_to entry not found" };
+    if (parent.kind === "footprint") return { ok: false, status: 400, error: "reply_to must be a guestbook entry" };
   }
 
   let challenge = options.challenge;
@@ -146,6 +155,8 @@ export async function signGuestbook(options: {
     homepage: options.payload.homepage ?? null,
     mood: options.payload.mood ?? null,
     created_at: new Date().toISOString(),
+    reply_to: options.payload.reply_to ?? null,
+    qotd_date: options.payload.qotd ? torontoDate() : null,
   });
   await incrementCounter("verified_visits");
   await incrementCounter("signatures");
@@ -191,6 +202,8 @@ export async function leaveFootprint(options: {
     homepage: options.payload.homepage ?? null,
     mood: options.payload.mood ?? null,
     created_at: new Date().toISOString(),
+    reply_to: null,
+    qotd_date: null,
   });
   await incrementCounter("verified_visits");
   await incrementCounter("footprints");

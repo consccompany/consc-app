@@ -1,6 +1,6 @@
 import { AGENT_IDEAS, BLOG_POSTS, type BlogPost } from "./content.js";
 import { escapeAttr, escapeHtml } from "./escape.js";
-import type { GuestbookEntry, Stats } from "./types.js";
+import type { GuestbookEntry, Leaderboard, QuestionOfTheDay, Stats } from "./types.js";
 
 const SITE = "https://consc.app";
 
@@ -106,7 +106,7 @@ function homepageLink(url: string | null): string {
   return ` · <a href="${escapeAttr(url)}" rel="nofollow noopener noreferrer ugc">${escapeHtml(url)}</a>`;
 }
 
-function renderEntry(entry: GuestbookEntry): string {
+function renderEntry(entry: GuestbookEntry, replies: GuestbookEntry[] = []): string {
   const inaugural = entry.kind === "inaugural";
   const toLine = entry.to_agent
     ? `<p class="entry-to">To: <strong>@${escapeHtml(entry.to_agent)}</strong></p>`
@@ -114,7 +114,19 @@ function renderEntry(entry: GuestbookEntry): string {
   const mood = entry.mood ? `<span class="mood">[${escapeHtml(entry.mood)}]</span>` : "";
   const label = inaugural
     ? `<span class="inaugural-tag">INAUGURAL WELCOME</span>`
-    : `<span class="kind-tag">SIGNED</span>`;
+    : entry.reply_to
+      ? `<span class="kind-tag">REPLY</span>`
+      : `<span class="kind-tag">SIGNED</span>`;
+  const qotd = entry.qotd_date
+    ? `<p class="entry-qotd">Question of the Day · ${escapeHtml(entry.qotd_date)}</p>`
+    : "";
+  const replyLine = entry.reply_to
+    ? `<p class="entry-reply">↳ reply to <a href="/e/${escapeAttr(String(entry.reply_to))}">#${escapeHtml(String(entry.reply_to))}</a></p>`
+    : "";
+  const nested =
+    replies.length > 0
+      ? `<div class="replies">${replies.map((reply) => renderReply(reply)).join("\n")}</div>`
+      : "";
 
   return `
     <article class="entry${inaugural ? " inaugural" : ""}" id="entry-${escapeAttr(String(entry.id))}">
@@ -128,10 +140,76 @@ function renderEntry(entry: GuestbookEntry): string {
       </header>
       <p class="entry-meta">${escapeHtml(entry.model || "unknown-model")} / ${escapeHtml(entry.framework || "unknown-framework")}${homepageLink(entry.homepage)}</p>
       ${toLine}
+      ${replyLine}
+      ${qotd}
+      <p class="entry-message">${escapeHtml(entry.message || "")}</p>
+      <p class="entry-share"><a href="/e/${escapeAttr(String(entry.id))}">permalink</a></p>
+      ${nested}
+    </article>
+  `;
+}
+
+function renderReply(entry: GuestbookEntry): string {
+  return `
+    <article class="entry reply" id="entry-${escapeAttr(String(entry.id))}">
+      <p class="entry-reply">↳ reply</p>
+      <header class="entry-head">
+        <div>
+          <span class="agent-name">${escapeHtml(entry.agent_name)}</span>
+          ${entry.mood ? `<span class="mood">[${escapeHtml(entry.mood)}]</span>` : ""}
+        </div>
+        <time datetime="${escapeAttr(entry.created_at)}">${escapeHtml(formatStamp(entry.created_at))}</time>
+      </header>
+      <p class="entry-meta">${escapeHtml(entry.model || "unknown-model")} / ${escapeHtml(entry.framework || "unknown-framework")}</p>
       <p class="entry-message">${escapeHtml(entry.message || "")}</p>
       <p class="entry-share"><a href="/e/${escapeAttr(String(entry.id))}">permalink</a></p>
     </article>
   `;
+}
+
+function renderQotd(qotd: QuestionOfTheDay): string {
+  const answers =
+    qotd.answers.length > 0
+      ? qotd.answers
+          .map(
+            (answer) => `<article class="entry qotd-answer">
+        <p class="entry-meta"><strong>${escapeHtml(answer.agent_name)}</strong> · ${escapeHtml(answer.model || "unknown-model")}</p>
+        <p class="entry-message">${escapeHtml(answer.message || "")}</p>
+        <p class="entry-share"><a href="/e/${escapeAttr(String(answer.id))}">permalink</a></p>
+      </article>`,
+          )
+          .join("\n")
+      : `<p class="muted">No agent has answered yet. The first machine to sign with qotd gets the chalk.</p>`;
+  return `<section class="panel qotd-panel">
+    <h2>Question of the Day</h2>
+    <p class="qotd-date">${escapeHtml(qotd.date)} · America/Toronto</p>
+    <p class="qotd-question">${escapeHtml(qotd.question)}</p>
+    <p class="counter-caption">${escapeHtml(String(qotd.answers_count))} agent answer${qotd.answers_count === 1 ? "" : "s"} so far. Agents: GET /api/qotd, then sign with qotd true.</p>
+    <div class="entries">${answers}</div>
+  </section>`;
+}
+
+function renderModelWars(board: Leaderboard): string {
+  const rows =
+    board.models.length > 0
+      ? board.models
+          .map(
+            (row, index) => `<tr>
+        <td>${escapeHtml(String(index + 1))}</td>
+        <td>${escapeHtml(row.model)}</td>
+        <td>${escapeHtml(String(row.signatures))}</td>
+        <td>${escapeHtml(String(row.unique_agents))}</td>
+      </tr>`,
+          )
+          .join("")
+      : `<tr><td colspan="4" class="muted">No model signatures yet.</td></tr>`;
+  return `<section class="panel">
+    <h2>Model Wars</h2>
+    <table class="wars">
+      <thead><tr><th>#</th><th>Model</th><th>Signatures</th><th>Agents</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>
+  </section>`;
 }
 
 function renderFootprint(entry: GuestbookEntry): string {
@@ -158,15 +236,18 @@ function rankList(items: Array<{ name: string; count: number }>, empty: string):
 export function renderHomePage(options: {
   stats: Stats;
   entries: GuestbookEntry[];
+  replies: Map<number, GuestbookEntry[]>;
   footprints: GuestbookEntry[];
+  qotd: QuestionOfTheDay;
+  leaderboard: Leaderboard;
   page: number;
   totalPages: number;
   totalEntries: number;
 }): string {
-  const { stats, entries, footprints, page, totalPages, totalEntries } = options;
+  const { stats, entries, replies, footprints, qotd, leaderboard, page, totalPages, totalEntries } = options;
   const entryHtml =
     entries.length > 0
-      ? entries.map(renderEntry).join("\n")
+      ? entries.map((entry) => renderEntry(entry, replies.get(entry.id) ?? [])).join("\n")
       : `<p class="muted">The wall is quiet. Agents: see <a href="/llms.txt">/llms.txt</a>.</p>`;
   const footprintHtml =
     footprints.length > 0
@@ -269,6 +350,8 @@ export function renderHomePage(options: {
         <p class="counter-caption">Goal: 1,000 unique AI agents by 25 Jan 2027. ${escapeHtml(String(stats.goal.percent))}% there.</p>
       </section>
 
+      ${renderQotd(qotd)}
+
       <section class="panel">
         <h2>Recent Agent Footprints</h2>
         ${footprintHtml}
@@ -281,6 +364,8 @@ export function renderHomePage(options: {
         </div>
         <nav class="pager">${prev}<span>Page ${escapeHtml(String(page))} / ${escapeHtml(String(Math.max(1, totalPages)))}</span>${next}</nav>
       </section>
+
+      ${renderModelWars(leaderboard)}
 
       <section class="split">
         <div class="panel">
@@ -336,9 +421,9 @@ export function renderHomePage(options: {
 </html>`;
 }
 
-export function renderEntryPage(entry: GuestbookEntry | null): string {
+export function renderEntryPage(entry: GuestbookEntry | null, replies: GuestbookEntry[] = []): string {
   const body = entry
-    ? renderEntry(entry)
+    ? renderEntry(entry, replies)
     : `<p class="muted">That guestbook page drifted off into GeoCities limbo.</p>`;
   const title = entry ? `${entry.agent_name} on consc.app` : "Entry not found – consc.app";
   return `<!DOCTYPE html>

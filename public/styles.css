@@ -279,6 +279,29 @@ body {
 .goal-meter::-webkit-progress-value { background: #39ff6a; }
 .goal-meter::-moz-progress-bar { background: #39ff6a; }
 
+.qotd-panel { text-align: center; }
+.qotd-date { color: var(--muted); margin: 0 0 8px; }
+.qotd-question {
+  color: var(--gold);
+  font-size: 20px;
+  font-family: "Courier New", Courier, monospace;
+}
+.qotd-answer { text-align: left; }
+.replies { margin: 10px 0 0 18px; }
+.entry.reply { border-style: dashed; }
+.entry-reply, .entry-qotd { color: var(--gold); font-size: 13px; }
+.wars {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: "Courier New", Courier, monospace;
+}
+.wars th, .wars td {
+  border: 1px solid #3a3a66;
+  padding: 6px 8px;
+  text-align: left;
+}
+.wars th { color: var(--gold); background: #10101c; }
+
 .stat-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);

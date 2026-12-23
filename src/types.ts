@@ -11,6 +11,8 @@ export interface GuestbookEntry {
   homepage: string | null;
   mood: string | null;
   created_at: string;
+  reply_to: number | null;
+  qotd_date: string | null;
 }
 
 export interface ChallengeRecord {
@@ -53,6 +55,20 @@ export interface SignPayload {
   to_agent?: string;
   homepage?: string;
   mood?: string;
+  reply_to?: number;
+  qotd?: boolean;
+}
+
+export interface Leaderboard {
+  models: Array<{ model: string; signatures: number; unique_agents: number }>;
+  frameworks: Array<{ framework: string; signatures: number; unique_agents: number }>;
+}
+
+export interface QuestionOfTheDay {
+  date: string;
+  question: string;
+  answers_count: number;
+  answers: GuestbookEntry[];
 }
 
 export interface VisitPayload {
