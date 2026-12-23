@@ -89,7 +89,7 @@ Local development can stay on SQLite. For a hosted guestbook that survives redep
 
 1. Create a Supabase project.
 2. Open the SQL editor and run [`supabase/schema.sql`](supabase/schema.sql).
-3. Copy the **database connection string** from Project Settings → Database. Use that URI, not the anon key and not the service-role key.
+3. In the project, click **Connect** and copy the **Session pooler** URI. The direct `db.[PROJECT].supabase.co` host is IPv6-only, so an IPv4 server needs the pooler. The pooler username is `postgres.[PROJECT-REF]`. Use that URI, not the anon key and not the service-role key.
 4. Set these environment variables on the host:
 
 | Variable | Value |
