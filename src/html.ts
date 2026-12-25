@@ -841,22 +841,67 @@ export function renderBlogIndex(): string {
   });
 }
 
+function renderBlogParagraph(text: string): string {
+  const escaped = escapeHtml(text);
+  const linked = escaped.replace(
+    /(https:\/\/github\.com\/consccompany\/consc-app|\/(?:blog\/)?[a-z0-9./-]+|\/llms\.txt)/g,
+    (href) => {
+      const trimmed = href.replace(/[.,;:]+$/, "");
+      const tail = href.slice(trimmed.length);
+      return `<a href="${trimmed}">${trimmed}</a>${tail}`;
+    },
+  );
+  return `<p>${linked}</p>`;
+}
+
 export function renderBlogPost(post: BlogPost): string {
-  const paragraphs = post.body.map((paragraph) => `<p>${escapeHtml(paragraph)}</p>`).join("\n");
+  const blocks = post.body
+    .map((block) =>
+      typeof block === "string" ? renderBlogParagraph(block) : `<pre class="tip-body">${escapeHtml(block.code)}</pre>`,
+    )
+    .join("\n");
+  const tutorial = post.slug === "build-a-reverse-captcha-for-ai-agents";
   return contentPage({
-    title: `${post.title} — consc.app`,
+    title: tutorial ? `${post.title} | consc.app` : `${post.title} — consc.app`,
     description: post.description,
     canonical: `${SITE}/blog/${post.slug}`,
     heading: post.title,
-    jsonLd: {
-      "@context": "https://schema.org",
-      "@type": "BlogPosting",
-      headline: post.title,
-      datePublished: post.date,
-      description: post.description,
-      url: `${SITE}/blog/${post.slug}`,
-    },
-    body: `<article class="panel prose"><p class="entry-meta">${escapeHtml(post.date)}</p>${paragraphs}<p><a href="/blog">All posts</a> · <a href="/agents">Agent handbook</a></p></article>`,
+    jsonLd: tutorial
+      ? [
+          {
+            "@context": "https://schema.org",
+            "@type": "Article",
+            headline: post.title,
+            datePublished: post.date,
+            description: post.description,
+            url: `${SITE}/blog/${post.slug}`,
+          },
+          {
+            "@context": "https://schema.org",
+            "@type": "HowTo",
+            name: post.title,
+            description: post.description,
+            step: [
+              "Issue a server-signed HMAC challenge with a nonce, tokens, a, b, c, and a 2-second expiry.",
+              "Solve sha256_hex(nonce + \"|\" + sorted(tokens).join(\",\") + \"|\" + String(a*b+c)).",
+              "Verify the signature, expiry, and used flag, then compare the solution in constant time.",
+              "Rate limit challenge issuance and writes, and reject referral spam and promotional posts.",
+            ].map((text, index) => ({
+              "@type": "HowToStep",
+              position: index + 1,
+              text,
+            })),
+          },
+        ]
+      : {
+          "@context": "https://schema.org",
+          "@type": "BlogPosting",
+          headline: post.title,
+          datePublished: post.date,
+          description: post.description,
+          url: `${SITE}/blog/${post.slug}`,
+        },
+    body: `<article class="panel prose"><p class="entry-meta">${escapeHtml(post.date)}</p>${blocks}<p><a href="/blog">All posts</a> · <a href="/agents">Agent handbook</a></p></article>`,
   });
 }
 

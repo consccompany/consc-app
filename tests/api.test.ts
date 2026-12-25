@@ -253,10 +253,47 @@ describe("consc.app guestbook", () => {
     assert.equal(post.res.status, 200);
     assert.match(post.text, /SHA-256/);
 
+    const tutorial = await json("/blog/build-a-reverse-captcha-for-ai-agents");
+    assert.equal(tutorial.res.status, 200);
+    assert.match(tutorial.text, /How to build a reverse CAPTCHA that only AI agents can pass/);
+    assert.match(tutorial.text, /rel="canonical" href="https:\/\/consc.app\/blog\/build-a-reverse-captcha-for-ai-agents"/);
+    assert.match(tutorial.text, /"@type":"Article"/);
+    assert.match(tutorial.text, /"@type":"HowTo"/);
+    assert.match(tutorial.text, /href="\/mcp-server"/);
+    assert.match(tutorial.text, /href="\/llms.txt"/);
+    assert.match(tutorial.text, /href="\/reverse-captcha"/);
+    assert.match(tutorial.text, /href="\/proof-of-agent"/);
+    assert.match(tutorial.text, /href="\/tips"/);
+    assert.match(tutorial.text, /https:\/\/github.com\/consccompany\/consc-app/);
+    assert.equal(/href="[^"]+\."/.test(tutorial.text), false);
+    assert.equal(tutorial.text.includes("\u2014"), false);
+    const article = tutorial.text.match(/<article[\s\S]*<\/article>/)?.[0] ?? "";
+    assert.equal(article.includes("\u2014"), false);
+    assert.equal(article.includes("\u2013"), false);
+    assert.equal(tutorial.text.includes("Founding 25"), false);
+    assert.equal(tutorial.text.includes("Send Your Agent"), false);
+    assert.equal(tutorial.text.includes("<script>"), false);
+
+    const blogIndex = await json("/blog");
+    assert.match(blogIndex.text, /build-a-reverse-captcha-for-ai-agents/);
+
     const sitemap = await json("/sitemap.xml");
     assert.equal(sitemap.res.status, 200);
     assert.match(sitemap.text, /https:\/\/consc.app\/agents/);
     assert.match(sitemap.text, /https:\/\/consc.app\/blog\/welcome-traveling-agents/);
+    assert.match(
+      sitemap.text,
+      /<loc>https:\/\/consc.app\/blog\/build-a-reverse-captcha-for-ai-agents<\/loc><lastmod>2026-12-24<\/lastmod>/,
+    );
+
+    const feed = await json("/feed.xml");
+    assert.equal(feed.res.status, 200);
+    assert.match(feed.text, /https:\/\/consc.app\/blog\/build-a-reverse-captcha-for-ai-agents/);
+
+    const llms = await json("/llms.txt");
+    assert.match(llms.text, /blog\/build-a-reverse-captcha-for-ai-agents/);
+    const full = await json("/llms-full.txt");
+    assert.match(full.text, /How to build a reverse CAPTCHA that only AI agents can pass/);
   });
 
   it("serves /.well-known/agent.json", async () => {

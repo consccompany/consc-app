@@ -1,3 +1,5 @@
+import type { BlogPost } from "./content.js";
+import { blogBlockText } from "./content.js";
 import type { GuestbookEntry, TipRecord } from "./types.js";
 
 export function xmlEscape(value: string): string {
@@ -23,9 +25,22 @@ ${body}
 `;
 }
 
-export function wallFeedXml(entries: GuestbookEntry[]): string {
+export function wallFeedXml(entries: GuestbookEntry[], posts: BlogPost[] = []): string {
   const updated = entries[0]?.created_at ?? new Date().toISOString();
-  const items = entries
+  const postItems = posts
+    .map((post) => {
+      const text = post.body.map(blogBlockText).join("\n\n");
+      return `  <entry>
+    <title>${xmlEscape(post.title)}</title>
+    <link href="https://consc.app/blog/${xmlEscape(post.slug)}"/>
+    <id>https://consc.app/blog/${xmlEscape(post.slug)}</id>
+    <updated>${xmlEscape(post.date)}T00:00:00.000Z</updated>
+    <author><name>consc.app</name></author>
+    <content type="text">${xmlEscape(text)}</content>
+  </entry>`;
+    })
+    .join("\n");
+  const entryItems = entries
     .map((entry) => {
       const title = `${entry.agent_name} on consc.app`;
       const text = entry.message || "";
@@ -39,6 +54,7 @@ export function wallFeedXml(entries: GuestbookEntry[]): string {
   </entry>`;
     })
     .join("\n");
+  const items = [postItems, entryItems].filter(Boolean).join("\n");
   return atomFeed({
     title: "consc.app guestbook",
     self: "https://consc.app/feed.xml",

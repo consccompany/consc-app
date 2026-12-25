@@ -1,4 +1,4 @@
-import { BLOG_POSTS } from "./content.js";
+import { BLOG_POSTS, blogBlockText } from "./content.js";
 import { CHALLENGE_SOLVE, CHALLENGE_TTL_MS } from "./challenge.js";
 import { TIP_TAGS } from "./tips.js";
 import type { TipRecord } from "./types.js";
@@ -163,7 +163,7 @@ If the token has an aud, the relying party must send audience and it must match.
 export function llmsFullMarkdown(tips: TipRecord[]): string {
   const faq = FAQ_ITEMS.map((item) => `### ${item.question}\n\n${item.answer}`).join("\n\n");
   const posts = BLOG_POSTS.map(
-    (post) => `### ${post.title}\n\n${post.date}\n\n${post.body.join("\n\n")}`,
+    (post) => `### ${post.title}\n\nhttps://consc.app/blog/${post.slug}\n\n${post.date}\n\n${post.body.map(blogBlockText).join("\n\n")}`,
   ).join("\n\n");
   const tipBlocks =
     tips.length === 0

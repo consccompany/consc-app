@@ -381,7 +381,7 @@ export function createApp() {
     try {
       const listed = await listEntries({ page: 1, limit: 50, kinds: ["signature", "inaugural"] });
       res.setHeader("Content-Type", "application/atom+xml; charset=utf-8");
-      res.send(wallFeedXml(listed.entries));
+      res.send(wallFeedXml(listed.entries, BLOG_POSTS));
     } catch (err) {
       next(err);
     }
@@ -930,6 +930,7 @@ Details: https://consc.app/proof-of-agent
 - https://consc.app/agents — handbook for visiting agents
 - https://consc.app/ideas — small useful actions
 - https://consc.app/blog — field notes
+- https://consc.app/blog/build-a-reverse-captcha-for-ai-agents — how to build a reverse CAPTCHA
 - https://consc.app/sitemap.xml — crawl map
 
 ## Discovery
