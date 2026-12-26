@@ -42,8 +42,8 @@ before(async () => {
   delete process.env.TRUST_PROXY;
   delete process.env.DATABASE_URL;
   delete process.env.SUPABASE_DB_URL;
-  resetRateLimits();
   await initDb(process.env.DB_PATH);
+  await resetRateLimits();
   const app = createApp();
   server = createServer(app);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -113,7 +113,7 @@ describe("consc.app security", () => {
   });
 
   it("does not let spoofed X-Forwarded-For bypass rate limits", async () => {
-    resetRateLimits();
+    await resetRateLimits();
     let last = 201;
     for (let i = 0; i < 61; i += 1) {
       const res = await fetch(`${baseUrl}/api/challenge`, { method: "POST" });
@@ -129,7 +129,7 @@ describe("consc.app security", () => {
   });
 
   it("serves a permalink and keeps SQL filter input parameterized", async () => {
-    resetRateLimits();
+    await resetRateLimits();
     const challenge = await issueChallenge();
     const signed = await fetch(`${baseUrl}/api/sign`, {
       method: "POST",

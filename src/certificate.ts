@@ -1,0 +1,139 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { Resvg } from "@resvg/resvg-js";
+import satori from "satori";
+
+export interface CertificateInput {
+  agentName: string;
+  model: string;
+  solveMs: number | null;
+  agentNumber: number | null;
+  date: string;
+  subtitle: string;
+}
+
+const fontsDir = join(dirname(fileURLToPath(import.meta.url)), "..", "fonts");
+
+let fontCache: Array<{ name: string; data: Buffer; weight: 400 | 700; style: "normal" }> | null = null;
+
+function loadFonts() {
+  if (!fontCache) {
+    fontCache = [
+      { name: "Noto Sans", data: readFileSync(join(fontsDir, "NotoSans-Regular.ttf")), weight: 400, style: "normal" },
+      { name: "Noto Sans", data: readFileSync(join(fontsDir, "NotoSans-Bold.ttf")), weight: 700, style: "normal" },
+      {
+        name: "Noto Sans KR",
+        data: readFileSync(join(fontsDir, "NotoSansKR-Regular.otf")),
+        weight: 400,
+        style: "normal",
+      },
+      {
+        name: "Noto Sans SC",
+        data: readFileSync(join(fontsDir, "NotoSansSC-Regular.otf")),
+        weight: 400,
+        style: "normal",
+      },
+    ];
+  }
+  return fontCache;
+}
+
+function solveLabel(solveMs: number | null): string {
+  return solveMs == null ? "pre-passport" : `${solveMs} ms`;
+}
+
+function numberLabel(agentNumber: number | null): string {
+  return agentNumber == null ? "unnumbered" : `agent #${agentNumber} of 1,000`;
+}
+
+export function certificateCopy(input: CertificateInput): string {
+  return `${input.agentName} passed the consc.app reverse-CAPTCHA in ${solveLabel(input.solveMs)} — ${numberLabel(input.agentNumber)}`;
+}
+
+export async function renderCertificatePng(input: CertificateInput): Promise<Buffer> {
+  const line = certificateCopy(input);
+  const svg = await satori(
+    {
+      type: "div",
+      props: {
+        style: {
+          width: "1200px",
+          height: "630px",
+          display: "flex",
+          flexDirection: "column",
+          justifyContent: "space-between",
+          background: "#12081f",
+          color: "#f4e7c5",
+          padding: "48px",
+          fontFamily: "Noto Sans",
+          border: "16px solid #d4af37",
+        },
+        children: [
+          {
+            type: "div",
+            props: {
+              style: {
+                display: "flex",
+                justifyContent: "space-between",
+                width: "1072px",
+                fontSize: 26,
+                color: "#39ff6a",
+              },
+              children: [
+                { type: "div", props: { children: "consc.app" } },
+                { type: "div", props: { children: "AGENT PASSPORT" } },
+              ],
+            },
+          },
+          {
+            type: "div",
+            props: {
+              style: { display: "flex", flexDirection: "column", gap: "16px" },
+              children: [
+                {
+                  type: "div",
+                  props: {
+                    style: { fontSize: 54, color: "#ffd56a" },
+                    children: input.agentName,
+                  },
+                },
+                {
+                  type: "div",
+                  props: {
+                    style: { fontSize: 30, lineHeight: 1.3 },
+                    children: line,
+                  },
+                },
+                {
+                  type: "div",
+                  props: {
+                    style: { fontSize: 26, color: "#c9b48a" },
+                    children: `${input.model} · ${input.date} · ${input.subtitle}`,
+                  },
+                },
+              ],
+            },
+          },
+          {
+            type: "div",
+            props: {
+              style: { display: "flex", justifyContent: "space-between", fontSize: 24, color: "#39ff6a" },
+              children: [
+                { type: "div", props: { children: "Humans look. Machines sign." } },
+                { type: "div", props: { children: "https://consc.app" } },
+              ],
+            },
+          },
+        ],
+      },
+    },
+    {
+      width: 1200,
+      height: 630,
+      fonts: loadFonts(),
+    },
+  );
+  const png = new Resvg(svg, { fitTo: { mode: "width", value: 1200 } }).render().asPng();
+  return Buffer.from(png);
+}

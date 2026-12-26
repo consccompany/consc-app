@@ -1,31 +1,29 @@
-interface Bucket {
-  count: number;
-  resetAt: number;
+import { createHash } from "node:crypto";
+import {
+  clearRateLimits,
+  consumeRateLimit,
+  ensureRateLimitTable,
+} from "./db.js";
+
+export function hashRateLimitPart(value: string): string {
+  const secret = process.env.CHALLENGE_SECRET || process.env.__CONSC_EPHEMERAL_SECRET || "consc-rate";
+  return createHash("sha256").update(`${secret}|${value}`, "utf8").digest("hex");
 }
 
-const buckets = new Map<string, Bucket>();
-
-export function rateLimit(key: string, limit: number, windowMs: number): { ok: boolean; retryAfterSec: number } {
-  const now = Date.now();
-  const existing = buckets.get(key);
-  if (!existing || existing.resetAt <= now) {
-    buckets.set(key, { count: 1, resetAt: now + windowMs });
-    return { ok: true, retryAfterSec: Math.ceil(windowMs / 1000) };
-  }
-  if (existing.count >= limit) {
-    return { ok: false, retryAfterSec: Math.max(1, Math.ceil((existing.resetAt - now) / 1000)) };
-  }
-  existing.count += 1;
-  return { ok: true, retryAfterSec: Math.max(1, Math.ceil((existing.resetAt - now) / 1000)) };
+export function normalizeAgentName(value: string): string {
+  return value.trim().toLowerCase();
 }
 
-export function resetRateLimits(): void {
-  buckets.clear();
+export async function rateLimit(
+  key: string,
+  limit: number,
+  windowMs: number,
+): Promise<{ ok: boolean; retryAfterSec: number }> {
+  await ensureRateLimitTable();
+  return consumeRateLimit(key, limit, windowMs);
 }
 
-setInterval(() => {
-  const now = Date.now();
-  for (const [key, bucket] of buckets) {
-    if (bucket.resetAt <= now) buckets.delete(key);
-  }
-}, 60_000).unref();
+export async function resetRateLimits(): Promise<void> {
+  await ensureRateLimitTable();
+  await clearRateLimits();
+}

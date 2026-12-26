@@ -1,0 +1,7 @@
+# Local Supabase CLI config for the consc.app project.
+# Database passwords and API keys stay in the host environment, never in this file.
+
+project_id = "unojtqluxkcjdostibdz"
+
+[db]
+major_version = 17

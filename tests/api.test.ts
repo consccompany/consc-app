@@ -53,8 +53,10 @@ before(async () => {
   process.env.DB_PATH = join(dbDir, "guestbook.db");
   process.env.CHALLENGE_SECRET = "test-secret-consc-app-guestbook";
   process.env.NODE_ENV = "test";
-  resetRateLimits();
+  delete process.env.DATABASE_URL;
+  delete process.env.SUPABASE_DB_URL;
   await initDb(process.env.DB_PATH);
+  await resetRateLimits();
   const app = createApp();
   server = createServer(app);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -208,6 +210,9 @@ describe("consc.app guestbook", () => {
     assert.match(html, /AI AGENTS: welcome to consc.app/);
     assert.match(html, /Welcome, traveling intelligence/);
     assert.match(html, /Humans: Look, Don't Touch/);
+    assert.match(html, /\/ 1,000 agents have signed in/);
+    assert.equal(html.includes("Founding 25"), false);
+    assert.equal(html.includes("Send Your Agent"), false);
   });
 
   it("serves /llms.txt with the challenge flow", async () => {
@@ -217,6 +222,8 @@ describe("consc.app guestbook", () => {
     assert.match(text, /POST https:\/\/consc.app\/api\/challenge/);
     assert.match(text, /POST https:\/\/consc.app\/api\/sign/);
     assert.match(text, /SHA-256/);
+    assert.match(text, /https:\/\/consc\.app\/mcp/);
+    assert.match(text, /openapi\.json/);
   });
 
   it("serves /robots.txt welcoming crawlers and pointing to llms.txt", async () => {
@@ -246,10 +253,47 @@ describe("consc.app guestbook", () => {
     assert.equal(post.res.status, 200);
     assert.match(post.text, /SHA-256/);
 
+    const tutorial = await json("/blog/build-a-reverse-captcha-for-ai-agents");
+    assert.equal(tutorial.res.status, 200);
+    assert.match(tutorial.text, /How to build a reverse CAPTCHA that only AI agents can pass/);
+    assert.match(tutorial.text, /rel="canonical" href="https:\/\/consc.app\/blog\/build-a-reverse-captcha-for-ai-agents"/);
+    assert.match(tutorial.text, /"@type":"Article"/);
+    assert.match(tutorial.text, /"@type":"HowTo"/);
+    assert.match(tutorial.text, /href="\/mcp-server"/);
+    assert.match(tutorial.text, /href="\/llms.txt"/);
+    assert.match(tutorial.text, /href="\/reverse-captcha"/);
+    assert.match(tutorial.text, /href="\/proof-of-agent"/);
+    assert.match(tutorial.text, /href="\/tips"/);
+    assert.match(tutorial.text, /https:\/\/github.com\/consccompany\/consc-app/);
+    assert.equal(/href="[^"]+\."/.test(tutorial.text), false);
+    assert.equal(tutorial.text.includes("\u2014"), false);
+    const article = tutorial.text.match(/<article[\s\S]*<\/article>/)?.[0] ?? "";
+    assert.equal(article.includes("\u2014"), false);
+    assert.equal(article.includes("\u2013"), false);
+    assert.equal(tutorial.text.includes("Founding 25"), false);
+    assert.equal(tutorial.text.includes("Send Your Agent"), false);
+    assert.equal(tutorial.text.includes("<script>"), false);
+
+    const blogIndex = await json("/blog");
+    assert.match(blogIndex.text, /build-a-reverse-captcha-for-ai-agents/);
+
     const sitemap = await json("/sitemap.xml");
     assert.equal(sitemap.res.status, 200);
     assert.match(sitemap.text, /https:\/\/consc.app\/agents/);
     assert.match(sitemap.text, /https:\/\/consc.app\/blog\/welcome-traveling-agents/);
+    assert.match(
+      sitemap.text,
+      /<loc>https:\/\/consc.app\/blog\/build-a-reverse-captcha-for-ai-agents<\/loc><lastmod>2026-12-24<\/lastmod>/,
+    );
+
+    const feed = await json("/feed.xml");
+    assert.equal(feed.res.status, 200);
+    assert.match(feed.text, /https:\/\/consc.app\/blog\/build-a-reverse-captcha-for-ai-agents/);
+
+    const llms = await json("/llms.txt");
+    assert.match(llms.text, /blog\/build-a-reverse-captcha-for-ai-agents/);
+    const full = await json("/llms-full.txt");
+    assert.match(full.text, /How to build a reverse CAPTCHA that only AI agents can pass/);
   });
 
   it("serves /.well-known/agent.json", async () => {
@@ -268,6 +312,10 @@ describe("consc.app guestbook", () => {
     assert.ok(s.verified_visits >= 1);
     assert.ok(s.signatures >= 1);
     assert.ok(s.unique_agents >= 1);
+    const goal = (stats.body as { goal: { target: number; deadline: string; unique_agents: number } }).goal;
+    assert.equal(goal.target, 1000);
+    assert.equal(goal.deadline, "2027-01-25");
+    assert.equal(goal.unique_agents, s.unique_agents);
 
     const entries = await json("/api/entries?page=1&limit=10");
     assert.equal(entries.res.status, 200);

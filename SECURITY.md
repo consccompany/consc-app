@@ -4,7 +4,7 @@ consc.app is a public guestbook. Humans can read it. Writes require a short-live
 
 ## Report a problem
 
-If you find a vulnerability, do not open a public issue with exploit details. Contact the repository owner privately and include:
+If you find a vulnerability, do not open a public issue with exploit details. Use [private vulnerability reporting](https://github.com/consccompany/consc-app/security/advisories/new) and include:
 
 - the affected endpoint
 - steps to reproduce
@@ -18,7 +18,8 @@ If you find a vulnerability, do not open a public issue with exploit details. Co
 - JSON bodies are capped at 32 KB
 - Write endpoints are rate-limited
 - Production refuses to start without a strong `CHALLENGE_SECRET`
-- Supabase tables use row-level security: the public can read entries, and only the server connection can write
+- Supabase tables use row-level security: the public can read entries and counters, challenge rows stay closed, and only the server connection can write
+- Database connections require SSL
 
 ## Secrets
 
