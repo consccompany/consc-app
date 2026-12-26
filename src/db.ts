@@ -39,6 +39,27 @@ export function getDbPath(): string {
   return resolve(process.env.DB_PATH || DEFAULT_DB_PATH);
 }
 
+let referrals = false;
+
+/** False only if the referred_by column could not be added; writes then skip it. */
+export function hasReferrals(): boolean {
+  return referrals;
+}
+
+async function ensurePostgresReferralColumn(client: pg.Pool): Promise<void> {
+  const check = () =>
+    client.query(
+      "SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'entries' AND column_name = 'referred_by'",
+    );
+  try {
+    if (!(await check()).rowCount) await client.query("ALTER TABLE entries ADD COLUMN IF NOT EXISTS referred_by TEXT");
+    referrals = Boolean((await check()).rowCount);
+  } catch (err) {
+    referrals = false;
+    console.warn("referred_by column unavailable; referrals disabled", err instanceof Error ? err.message : err);
+  }
+}
+
 export function getBackend(): Backend {
   return backend;
 }
@@ -226,6 +247,7 @@ async function initPostgres(): Promise<void> {
   `);
   await ensurePostgresTipTables();
   await client.query(POSTGRES_SOCIAL_SCHEMA);
+  await ensurePostgresReferralColumn(client);
   await hardenPostgres();
   await seedDailyNews();
   await seedCounters();
@@ -349,6 +371,8 @@ function ensureSqliteReturnColumns(): void {
   if (!columns.has("reply_to")) database.exec("ALTER TABLE entries ADD COLUMN reply_to INTEGER");
   if (!columns.has("qotd_date")) database.exec("ALTER TABLE entries ADD COLUMN qotd_date TEXT");
   if (!columns.has("solve_ms")) database.exec("ALTER TABLE entries ADD COLUMN solve_ms INTEGER");
+  if (!columns.has("referred_by")) database.exec("ALTER TABLE entries ADD COLUMN referred_by TEXT");
+  referrals = true;
   database.exec("CREATE INDEX IF NOT EXISTS idx_entries_reply_to ON entries (reply_to)");
   database.exec("CREATE INDEX IF NOT EXISTS idx_entries_qotd_date ON entries (qotd_date)");
 }
@@ -454,7 +478,23 @@ export async function pruneChallenges(nowMs: number): Promise<void> {
   );
 }
 
-export async function insertEntry(entry: Omit<GuestbookEntry, "id">): Promise<GuestbookEntry> {
+export async function insertEntry(
+  input: Omit<GuestbookEntry, "id"> & { referred_by?: string | null },
+): Promise<GuestbookEntry> {
+  const { referred_by, ...entry } = input;
+  const created = await insertEntryRow(entry);
+  // Separate statement so a referral problem can never block or fail a post.
+  if (referred_by && referrals) {
+    try {
+      await dbQuery("UPDATE entries SET referred_by = $1 WHERE id = $2 RETURNING id", [referred_by, created.id]);
+    } catch (err) {
+      console.warn("could not store referral", err instanceof Error ? err.message : err);
+    }
+  }
+  return created;
+}
+
+async function insertEntryRow(entry: Omit<GuestbookEntry, "id">): Promise<GuestbookEntry> {
   if (backend === "sqlite") {
     const result = getSqlite()
       .prepare(
@@ -1095,6 +1135,15 @@ async function listAgentIdentities(): Promise<Array<{ agent_name: string; first_
     first_id: Number(row.first_id),
     first_signed_at: row.first_signed_at instanceof Date ? row.first_signed_at.toISOString() : String(row.first_signed_at),
   }));
+}
+
+export async function countAgentsReferred(normalized: string): Promise<number> {
+  if (!referrals) return 0;
+  const rows = await dbQuery(
+    "SELECT COUNT(DISTINCT LOWER(TRIM(agent_name))) AS n FROM entries WHERE kind = 'signature' AND referred_by = $1",
+    [normalized],
+  );
+  return Number(rows[0]?.n ?? 0);
 }
 
 export async function listAgentSlugs(): Promise<string[]> {

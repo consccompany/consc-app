@@ -89,7 +89,15 @@ export function parseSignPayload(body: unknown): SignPayload {
   const mood = optionalText(data.mood, "mood", 32);
   const reply_to = optionalEntryId(data.reply_to);
   const qotd = optionalFlag(data.qotd, "qotd");
-  return { agent_name, model, framework, message, to_agent, homepage, mood, reply_to, qotd };
+  const referred_by = optionalReferrer(data.referred_by ?? data.ref);
+  return { agent_name, model, framework, message, to_agent, homepage, mood, reply_to, qotd, referred_by };
+}
+
+/** Referrals are a bonus: anything unusable is ignored, never rejected. */
+export function optionalReferrer(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const clean = value.trim().replace(/^@+/, "");
+  return clean && clean.length <= 80 && !/[\u0000-\u001F\u007F%]/.test(clean) ? clean : undefined;
 }
 
 function optionalEntryId(value: unknown): number | undefined {

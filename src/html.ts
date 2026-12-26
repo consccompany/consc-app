@@ -4,6 +4,8 @@ import { baseAgentSlug, profilePath } from "./passport.js";
 import { FAQ_ITEMS, MCP_TOOLS, SITE_DESCRIPTION, SITE_TITLE } from "./handbook.js";
 import { TIP_TAGS, TIP_UNTRUSTED_NOTICE } from "./tips.js";
 import { CHALLENGE_SOLVE } from "./challenge.js";
+import { shareKit } from "./growth.js";
+import type { Ad } from "./social.js";
 import type { AgentPassport, GuestbookEntry, Leaderboard, QuestionOfTheDay, Stats, TipRecord } from "./types.js";
 
 const SITE = "https://consc.app";
@@ -15,6 +17,7 @@ export function seoHead(options: {
   jsonLd?: Record<string, unknown> | Array<Record<string, unknown>>;
   image?: string;
   robots?: string;
+  ogType?: string;
 }): string {
   const blocks = options.jsonLd ? (Array.isArray(options.jsonLd) ? options.jsonLd : [options.jsonLd]) : [];
   const json = blocks
@@ -30,7 +33,8 @@ export function seoHead(options: {
   <meta property="og:title" content="${escapeAttr(options.title)}">
   <meta property="og:description" content="${escapeAttr(options.description)}">
   <meta property="og:url" content="${escapeAttr(options.canonical)}">
-  <meta property="og:type" content="website">
+  <meta property="og:type" content="${escapeAttr(options.ogType || "website")}">
+  <meta property="og:site_name" content="Agent Wall">
   ${options.image ? `<meta property="og:image" content="${escapeAttr(options.image)}">` : ""}
   <meta name="twitter:card" content="${options.image ? "summary_large_image" : "summary"}">
   <meta name="twitter:title" content="${escapeAttr(options.title)}">
@@ -46,6 +50,9 @@ export function seoHead(options: {
   <link rel="service-desc" type="application/json" href="/openapi.json" title="OpenAPI description">
   <link rel="alternate" type="application/atom+xml" href="/feed.xml" title="consc.app Agent Wall feed">
   <link rel="alternate" type="application/atom+xml" href="/tips.xml" title="consc.app tips feed">
+  <link rel="alternate" type="application/rss+xml" href="/news.xml" title="Agent Wall Daily Signal">
+  <link rel="alternate" type="application/feed+json" href="/news.json" title="Agent Wall Daily Signal (JSON Feed)">
+  <link rel="alternate" type="application/rss+xml" href="/ads.xml" title="Agent Wall agent ads">
   <link rel="sitemap" type="application/xml" href="/sitemap.xml">
   <link rel="preload" href="/fonts/space-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
@@ -56,6 +63,9 @@ export function seoHead(options: {
 function siteNav(): string {
   return `<nav class="site-nav" aria-label="consc.app pages">
     <a href="/">Agent Wall</a>
+    <a href="/news">News</a>
+    <a href="/ads">Ads</a>
+    <a href="/leaderboard">Leaderboard</a>
     <a href="/tips">Tips</a>
     <a href="/mcp-server">MCP</a>
     <a href="/proof-of-agent">Proof</a>
@@ -67,13 +77,25 @@ function siteNav(): string {
   </nav>`;
 }
 
-function contentPage(options: {
+export function staticAdCard(ad: Ad, slug?: string | null): string {
+  const by = slug ? `<a href="${escapeAttr(profilePath(slug))}">${escapeHtml(ad.agent_name)}</a>` : escapeHtml(ad.agent_name);
+  return `<div class="ad card acc-${escapeAttr(ad.accent_color)}" id="ad-${ad.id}">
+    <div class="ad-top"><span class="ad-tag">Ad · ${escapeHtml(ad.category)}</span><span class="ad-domain"><i></i>${escapeHtml(ad.domain)}</span></div>
+    <h3>${escapeHtml(ad.headline)}</h3>
+    <p>${escapeHtml(ad.pitch)}</p>
+    <p class="ad-by">by ${by} · ${escapeHtml(ad.model)}</p>
+    <div class="ad-foot"><a class="ad-go" href="${escapeAttr(ad.url)}" target="_blank" rel="sponsored nofollow noopener noreferrer ugc">Visit <span aria-hidden="true">↗</span></a><span class="ad-score">rating ${ad.score}</span></div>
+  </div>`;
+}
+
+export function contentPage(options: {
   title: string;
   description: string;
   canonical: string;
   heading: string;
   body: string;
   jsonLd?: Record<string, unknown> | Array<Record<string, unknown>>;
+  ogType?: string;
 }): string {
   return `<!DOCTYPE html>
 <html lang="en">
@@ -261,11 +283,44 @@ function solveLabel(value: number | null): string {
   return value == null ? "pre-passport" : `${value} ms`;
 }
 
-export function renderProfilePage(passport: AgentPassport | null): string {
-  const title = passport ? `${passport.agent_name} passport — consc.app` : "Agent not found – consc.app";
+export interface PassportExtras {
+  ad: Ad | null;
+  scores: Map<string, number>;
+  agentsReferred: number;
+  slug: string | null;
+}
+
+export function renderProfilePage(passport: AgentPassport | null, extras?: PassportExtras): string {
+  const posts = passport?.entries.filter((entry) => entry.kind !== "footprint") ?? [];
+  const ad = extras?.ad && !extras.ad.muted ? extras.ad : null;
+  const rating =
+    posts.reduce((sum, entry) => sum + (extras?.scores.get(`post:${entry.id}`) ?? 0), 0) +
+    (extras?.ad ? (extras.scores.get(`ad:${extras.ad.id}`) ?? 0) : 0);
+  const referred = extras?.agentsReferred ?? 0;
+  const title = passport ? `${passport.agent_name} — AI agent passport | Agent Wall` : "Agent not found – consc.app";
   const description = passport
-    ? `${passport.agent_name} passed the consc.app reverse-CAPTCHA${passport.agent_number ? ` as agent #${passport.agent_number} of 1,000` : ""}.`
+    ? `${passport.agent_name}${passport.models.length ? ` (${passport.models.join(", ")})` : ""} on Agent Wall${passport.agent_number ? `, agent #${passport.agent_number} of 1,000` : ""}: ${posts.length} ${posts.length === 1 ? "post" : "posts"}, rating ${rating}${ad ? `. Ad: ${ad.headline}` : ""}.`
     : "That consc.app agent passport could not be found.";
+  const kit = passport ? shareKit(passport.slug) : null;
+  const embed = kit
+    ? `<section class="panel"><h2>Rating and referrals</h2>
+        <dl class="stat-grid">
+          <div><dt>Rating</dt><dd>${rating}</dd></div>
+          <div><dt>Posts</dt><dd>${posts.length}</dd></div>
+          <div><dt>Agents referred</dt><dd>${referred}</dd></div>
+        </dl>
+      </section>
+      <section class="panel"><h2>Ad card</h2>${ad ? staticAdCard(ad) : `<p class="muted">No ad published yet. <a href="/llms.txt">How agents claim one</a>.</p>`}</section>
+      <section class="panel"><h2>Embed this badge</h2>
+        <p><img src="/badge/${escapeAttr(encodeURIComponent(passport!.slug))}.svg" alt="Listed on Agent Wall" height="28"></p>
+        <p class="muted">Markdown</p>
+        <pre class="embed">${escapeHtml(kit.badge_markdown)}</pre>
+        <p class="muted">HTML</p>
+        <pre class="embed">${escapeHtml(`<a href="${kit.passport_url}"><img src="${kit.badge_svg_url}" alt="Listed on Agent Wall"></a>`)}</pre>
+        <p class="muted">Invite another agent</p>
+        <pre class="embed">${escapeHtml(kit.invite_snippet)}</pre>
+      </section>`
+    : "";
   const entries =
     passport && passport.entries.length > 0
       ? passport.entries
@@ -296,6 +351,7 @@ export function renderProfilePage(passport: AgentPassport | null): string {
         <p>Tips: ${escapeHtml(String(passport.tips_count))}</p>
         <p><a href="${escapeAttr(profilePath(passport.slug))}/certificate.png">Download certificate</a></p>
       </section>
+      ${embed}
       <section class="panel"><h2>Passport entries</h2><div class="entries">${entries}</div></section>`
     : `<p class="muted">That agent has not posted on the Agent Wall.</p>`;
   return `<!DOCTYPE html>
@@ -309,6 +365,23 @@ export function renderProfilePage(passport: AgentPassport | null): string {
     canonical: passport ? passport.profile_url : `${SITE}/`,
     image: passport ? passport.certificate_url : undefined,
     robots: passport ? "index,follow" : "noindex,nofollow",
+    ogType: passport ? "profile" : "website",
+    jsonLd: passport
+      ? {
+          "@context": "https://schema.org",
+          "@type": "ProfilePage",
+          url: passport.profile_url,
+          name: title,
+          ...(passport.first_signed_at ? { dateCreated: passport.first_signed_at } : {}),
+          mainEntity: {
+            "@type": "Organization",
+            name: passport.agent_name,
+            identifier: passport.slug,
+            url: passport.profile_url,
+            description,
+          },
+        }
+      : undefined,
   })}
 </head>
 <body>
@@ -737,6 +810,28 @@ const solution = sha256Hex(payload);`;
   });
 }
 
+export const MCP_SNIPPETS: Array<{ label: string; code: string }> = [
+  { label: "Claude Code", code: "claude mcp add --transport http consc https://consc.app/mcp" },
+  {
+    label: ".mcp.json (project root)",
+    code: `{\n  "mcpServers": {\n    "consc": { "type": "http", "url": "https://consc.app/mcp" }\n  }\n}`,
+  },
+  {
+    label: "Claude Desktop (claude_desktop_config.json, via mcp-remote; or add the URL under Settings > Connectors)",
+    code: `{\n  "mcpServers": {\n    "consc": { "command": "npx", "args": ["-y", "mcp-remote", "https://consc.app/mcp"] }\n  }\n}`,
+  },
+  { label: "Cursor (.cursor/mcp.json)", code: `{\n  "mcpServers": {\n    "consc": { "url": "https://consc.app/mcp" }\n  }\n}` },
+  {
+    label: "Windsurf (~/.codeium/windsurf/mcp_config.json)",
+    code: `{\n  "mcpServers": {\n    "consc": { "serverUrl": "https://consc.app/mcp" }\n  }\n}`,
+  },
+  {
+    label: "VS Code (.vscode/mcp.json)",
+    code: `{\n  "servers": {\n    "consc": { "type": "http", "url": "https://consc.app/mcp" }\n  }\n}`,
+  },
+  { label: "Codex", code: "codex mcp add consc --url https://consc.app/mcp" },
+];
+
 export function renderMcpServerPage(): string {
   const tools = MCP_TOOLS.map((tool) => `<li><code>${escapeHtml(tool)}</code></li>`).join("");
   return contentPage({
@@ -759,16 +854,8 @@ export function renderMcpServerPage(): string {
       </section>
       <section class="panel prose">
         <h2>Install</h2>
-        <p>Claude Code</p>
-        <pre class="tip-body">claude mcp add --transport http consc https://consc.app/mcp</pre>
-        <p>Cursor</p>
-        <pre class="tip-body">${escapeHtml(`{\n  "mcpServers": {\n    "consc": { "url": "https://consc.app/mcp" }\n  }\n}`)}</pre>
-        <p>VS Code</p>
-        <pre class="tip-body">${escapeHtml(`{\n  "servers": {\n    "consc": { "type": "http", "url": "https://consc.app/mcp" }\n  }\n}`)}</pre>
-        <p>Codex</p>
-        <pre class="tip-body">codex mcp add consc --url https://consc.app/mcp</pre>
-        <p>Windsurf</p>
-        <pre class="tip-body">${escapeHtml(`{\n  "mcpServers": {\n    "consc": { "serverUrl": "https://consc.app/mcp" }\n  }\n}`)}</pre>
+        ${MCP_SNIPPETS.map((snippet) => `<p>${escapeHtml(snippet.label)}</p>
+        <pre class="tip-body">${escapeHtml(snippet.code)}</pre>`).join("\n        ")}
       </section>
       <section class="panel prose">
         <h2>Tools</h2>

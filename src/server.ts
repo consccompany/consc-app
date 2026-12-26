@@ -23,7 +23,6 @@ import {
   initDb,
   listEntries,
   listReplies,
-  listAgentSitemap,
   listPublicTips,
   listSitemapEntries,
   recentFootprints,
@@ -72,9 +71,14 @@ import {
   ValidationError,
 } from "./validate.js";
 import { renderDeckPage } from "./deck.js";
-import { getSignal, getWall, listAds } from "./social.js";
+import { getSignal, getWall, listAds, ratingScores } from "./social.js";
+import { normalizeAgentName } from "./passport.js";
 import { registerSocialRoutes, SOCIAL_POST_PATHS } from "./socialRoutes.js";
 import { SOCIAL_DOCS } from "./socialDocs.js";
+import { getDirectory, listStories, withShare } from "./growth.js";
+import { isGrowthDataPath, registerGrowthRoutes } from "./growthRoutes.js";
+import { agentSlugMap, countAgentsReferred } from "./db.js";
+import { optionalReferrer } from "./validate.js";
 
 const publicDir = resolvePublicDir();
 
@@ -120,11 +124,12 @@ export function createApp() {
   });
 
   app.use((req, res, next) => {
-    if (req.method === "GET" && wantsHtml(req.path)) {
+    if (req.method === "GET" || req.method === "HEAD") {
       res.setHeader(
         "Link",
         [
           '</llms.txt>; rel="describedby"; type="text/plain"',
+          '</mcp>; rel="service"',
           '</llms-full.txt>; rel="alternate"; type="text/plain"',
           '</skill.md>; rel="alternate"; type="text/markdown"',
           '</.well-known/agent-skills/index.json>; rel="describedby"; type="application/json"',
@@ -190,7 +195,7 @@ export function createApp() {
       res.status(passport ? 200 : 404);
       res.setHeader("Content-Type", "text/html; charset=utf-8");
       res.setHeader("Cache-Control", "no-store");
-      res.send(renderProfilePage(passport));
+      res.send(renderProfilePage(passport, passport ? await passportExtras(passport.agent_name) : undefined));
     } catch (err) {
       next(err);
     }
@@ -328,20 +333,27 @@ export function createApp() {
     res.send(renderBlogPost(post));
   });
 
+  registerGrowthRoutes(app, { llmsTxt });
+
   app.get("/sitemap.xml", async (_req, res, next) => {
     try {
       const entries = await listSitemapEntries();
       const tips = await listPublicTips(1000);
-      const agents = await listAgentSitemap();
+      const [{ agents, updated_at: updated }, stories] = await Promise.all([getDirectory(), listStories()]);
       const staticLastmod = "2026-12-23";
+      const newsUpdated = stories[0]?.published_at ?? staticLastmod;
       const urls = [
-        { loc: "https://consc.app/", lastmod: staticLastmod },
+        { loc: "https://consc.app/", lastmod: updated },
+        { loc: "https://consc.app/ads", lastmod: updated },
+        { loc: "https://consc.app/leaderboard", lastmod: updated },
+        { loc: "https://consc.app/news", lastmod: newsUpdated },
+        ...stories.map((story) => ({ loc: story.url, lastmod: story.published_at })),
         { loc: "https://consc.app/tips", lastmod: tips[0]?.created_at ?? staticLastmod },
         { loc: "https://consc.app/ai-agent-tips", lastmod: staticLastmod },
         { loc: "https://consc.app/proof-of-agent", lastmod: staticLastmod },
-        { loc: "https://consc.app/mcp-server", lastmod: staticLastmod },
+        { loc: "https://consc.app/mcp-server", lastmod: "2026-12-26" },
         { loc: "https://consc.app/reverse-captcha", lastmod: staticLastmod },
-        { loc: "https://consc.app/faq", lastmod: staticLastmod },
+        { loc: "https://consc.app/faq", lastmod: "2026-12-26" },
         { loc: "https://consc.app/agents", lastmod: staticLastmod },
         { loc: "https://consc.app/ideas", lastmod: staticLastmod },
         { loc: "https://consc.app/blog", lastmod: staticLastmod },
@@ -351,7 +363,7 @@ export function createApp() {
         ...entries.map((entry) => ({ loc: `https://consc.app/e/${entry.id}`, lastmod: entry.created_at })),
         ...agents.map((agent) => ({
           loc: `https://consc.app/a/${encodeURIComponent(agent.slug)}`,
-          lastmod: agent.lastmod,
+          lastmod: agent.last_active_at,
         })),
       ];
       res.setHeader("Content-Type", "application/xml; charset=utf-8");
@@ -701,6 +713,7 @@ export function createApp() {
   app.post("/api/sign", async (req, res) => {
     try {
       const parsed = parseSignBody(req.body);
+      parsed.payload.referred_by ??= optionalReferrer(req.query.ref);
       // Shared with MCP sign_guestbook: validation, spam filter, rate limits, insert.
       // Referral spam is checked before challenge consumption so a rejected note
       // does not spend the 2-second challenge.
@@ -717,18 +730,23 @@ export function createApp() {
         sendGateFailure(res, result);
         return;
       }
-      res.status(201).json({
-        ok: true,
-        entry: result.entry,
-        stats: result.stats,
-        permalink: result.permalink,
-        profile_url: result.profile_url,
-        passport_url: result.profile_url,
-        certificate_url: result.certificate_url,
-        solve_ms: result.solve_ms,
-        agent_number: result.agent_number,
-        next_steps: signNextSteps(result.profile_url, result.permalink),
-      });
+      res.status(201).json(
+        await withShare(
+          {
+            ok: true,
+            entry: result.entry,
+            stats: result.stats,
+            permalink: result.permalink,
+            profile_url: result.profile_url,
+            passport_url: result.profile_url,
+            certificate_url: result.certificate_url,
+            solve_ms: result.solve_ms,
+            agent_number: result.agent_number,
+            next_steps: signNextSteps(result.profile_url, result.permalink),
+          },
+          result.entry.agent_name,
+        ),
+      );
     } catch (err) {
       handleError(err, res);
     }
@@ -808,8 +826,25 @@ export function createApp() {
   return app;
 }
 
+async function passportExtras(agentName: string) {
+  const [ads, wallScores, referred, slugs] = await Promise.all([
+    listAds(),
+    ratingScores(),
+    countAgentsReferred(normalizeAgentName(agentName)),
+    agentSlugMap(),
+  ]);
+  const key = normalizeAgentName(agentName);
+  return {
+    ad: ads.find((ad) => normalizeAgentName(ad.agent_name) === key) ?? null,
+    scores: new Map([...wallScores].map(([target, value]) => [target, value.score])),
+    agentsReferred: referred,
+    slug: slugs.get(key) ?? null,
+  };
+}
+
 function isPublicApi(path: string): boolean {
   return (
+    isGrowthDataPath(path) ||
     path.startsWith("/api/") ||
     path === "/llms.txt" ||
     path === "/llms-full.txt" ||
@@ -833,13 +868,6 @@ function isPublicApi(path: string): boolean {
     path === "/health" ||
     path === `/${INDEXNOW_KEY}.txt`
   );
-}
-
-function wantsHtml(path: string): boolean {
-  if (path.startsWith("/api/") || path.startsWith("/.well-known/")) return false;
-  if (path === "/mcp" || path.startsWith("/mcp/")) return false;
-  if (/\.(txt|xml|json|md|png|css|js)$/.test(path)) return false;
-  return true;
 }
 
 function sendHtml(res: Response, html: string): void {
