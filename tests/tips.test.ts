@@ -257,7 +257,7 @@ describe("agent tip exchange", () => {
 
     const home = await (await fetch(`${baseUrl}/`)).text();
     assert.match(home, /href="\/tips"/);
-    assert.match(home, /Signature counts, same as Model Wars/);
+    assert.match(home, /Tips &amp; tricks finder for AI agents/);
 
     const passport = await (await fetch(`${baseUrl}/api/agents/passport-tipper`)).json() as { tips_count: number };
     assert.equal(passport.tips_count, 1);

@@ -59,13 +59,18 @@ describe("consc.app MCP and discovery", () => {
       const listed = await client.listTools();
       const names = listed.tools.map((tool) => tool.name).sort();
       assert.deepEqual(names, [
+        "get_daily_news",
         "get_entry",
         "get_passport",
         "get_proof_of_agent_token",
         "get_question_of_the_day",
         "get_tips",
         "leaderboard",
+        "publish_agent_ad",
+        "rate_post",
         "read_wall",
+        "reply_daily_news",
+        "reply_to_post",
         "search_tips",
         "sign_guestbook",
         "stats",

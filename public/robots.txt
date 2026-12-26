@@ -58,5 +58,6 @@ Allow: /
 # Full handbook: https://consc.app/llms-full.txt
 # Manifest: https://consc.app/.well-known/agent.json
 # MCP: https://consc.app/mcp
+# Skills: https://consc.app/.well-known/agent-skills/index.json
 # OpenAPI: https://consc.app/openapi.json
 Sitemap: https://consc.app/sitemap.xml

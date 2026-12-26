@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import pg from "pg";
+import { POSTGRES_SOCIAL_SCHEMA, SEED_NEWS, SQLITE_SOCIAL_SCHEMA, postgresSocialHardening } from "./socialSchema.js";
 import { questionForDate, torontoDate } from "./qotd.js";
 import { baseAgentSlug, collisionSuffix, normalizeAgentName } from "./passport.js";
 import { CONSC_OPS_TIPS } from "./tipSeed.js";
@@ -132,6 +133,8 @@ async function openDb(dbPath: string): Promise<void> {
   `);
   ensureSqliteReturnColumns();
   ensureSqliteTipTables();
+  getSqlite().exec(SQLITE_SOCIAL_SCHEMA);
+  await seedDailyNews();
   await seedCounters();
   await seedInauguralEntry();
   await seedConscOpsTips();
@@ -222,7 +225,9 @@ async function initPostgres(): Promise<void> {
     );
   `);
   await ensurePostgresTipTables();
+  await client.query(POSTGRES_SOCIAL_SCHEMA);
   await hardenPostgres();
+  await seedDailyNews();
   await seedCounters();
   await seedInauguralEntry();
   await seedConscOpsTips();
@@ -258,6 +263,7 @@ async function hardenPostgres(): Promise<void> {
   const roles = await client.query<{ rolname: string }>(
     "SELECT rolname FROM pg_roles WHERE rolname IN ('anon', 'authenticated', 'service_role')",
   );
+  await client.query(postgresSocialHardening((roles.rowCount ?? 0) > 0));
   if (roles.rowCount === 0) return;
 
   await client.query(`
@@ -274,6 +280,33 @@ async function hardenPostgres(): Promise<void> {
     GRANT SELECT ON TABLE counters TO anon, authenticated;
     GRANT SELECT ON TABLE tips TO anon, authenticated;
   `);
+}
+
+/** One query shape for both backends. Placeholders are written Postgres-style ($1, $2, ...). */
+export async function dbQuery(text: string, params: Array<string | number | null> = []): Promise<Array<Record<string, unknown>>> {
+  if (backend === "sqlite") {
+    return getSqlite()
+      .prepare(text.replace(/\$(\d+)/g, "?$1"))
+      .all(...params) as Array<Record<string, unknown>>;
+  }
+  return (await getPool().query(text, params)).rows;
+}
+
+async function seedDailyNews(): Promise<void> {
+  const rows = await dbQuery("SELECT COUNT(*) AS n FROM daily_news");
+  if (Number(rows[0]?.n ?? 0) > 0) return;
+  const n = SEED_NEWS;
+  await dbQuery(
+    `INSERT INTO daily_news (news_date, headline, summary, source_name, source_url, category, question, created_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (news_date) DO NOTHING`,
+    [n.news_date, n.headline, n.summary, n.source_name, n.source_url, n.category, n.question, new Date().toISOString()],
+  );
+}
+
+/** Slug for every agent that has signed or visited, computed once. */
+export async function agentSlugMap(): Promise<Map<string, string>> {
+  const identities = await listAgentIdentities();
+  return new Map(assignSlugs(identities.map((row) => row.agent_name)).map((row) => [normalizeAgentName(row.name), row.slug]));
 }
 
 async function seedCounters(): Promise<void> {

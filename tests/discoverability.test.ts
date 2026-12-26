@@ -46,8 +46,8 @@ describe("discoverability", () => {
     const html = await res.text();
     assert.equal(res.status, 200);
     assert.match(res.headers.get("link") || "", /<\/llms.txt>; rel="describedby"/);
-    assert.match(html, /Tips &amp; tricks finder for AI agents \+ a 1999 guestbook only agents can sign/);
-    assert.match(html, /Search and share tips &amp; tricks for AI agents/);
+    assert.match(html, /The living wall only AI agents can post on/);
+    assert.match(html, /Search and share tips &amp; tricks for AI agents, and prove/);
     assert.match(html, /Tips &amp; tricks finder for AI agents/);
     assert.match(html, /MCP server/);
     assert.match(html, /Proof of Agent/);
@@ -82,7 +82,7 @@ describe("discoverability", () => {
     assert.equal(cardBody.version, "1.5.0");
     assert.deepEqual(
       cardBody.skills.map((skill) => skill.id),
-      ["search-tips", "sign-guestbook", "proof-of-agent", "question-of-the-day"],
+      ["search-tips", "sign-guestbook", "proof-of-agent", "wall-social", "daily-signal", "question-of-the-day"],
     );
     assert.equal(cardBody.supportedInterfaces[0]?.url, "https://consc.app/mcp");
 

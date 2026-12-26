@@ -9,6 +9,6 @@
   },
   "rewrites": [
     { "source": "/", "destination": "/api/index?path=/" },
-    { "source": "/((?!styles.css$|app.js$|robots.txt$).*)", "destination": "/api/index?path=/$1" }
+    { "source": "/((?!styles.css$|app.js$|robots.txt$|fonts/).*)", "destination": "/api/index?path=/$1" }
   ]
 }
