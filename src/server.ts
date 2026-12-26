@@ -32,12 +32,14 @@ import {
 } from "./db.js";
 import { agentCard, aiCatalog, mcpServerCard } from "./cards.js";
 import { sitemapXml, tipsFeedXml, wallFeedXml } from "./feeds.js";
-import { handbookMarkdown, llmsFullMarkdown } from "./handbook.js";
+import { handbookMarkdown, llmsFullMarkdown, skillMarkdown } from "./handbook.js";
 import { INDEXNOW_KEY } from "./indexnow.js";
-import { mcpPointer, openApiDocument } from "./discovery.js";
+import { agentSkillsIndex, mcpPointer, openApiDocument } from "./discovery.js";
 import { renderCertificatePng } from "./certificate.js";
 import { issuePublicChallenge, leaveFootprint, signGuestbook } from "./guestbook.js";
 import { handleMcpRequest } from "./mcp.js";
+import { baseAgentSlug } from "./passport.js";
+import { hintForError, PROOF_HINT } from "./agentHints.js";
 import {
   renderAgentsPage,
   renderAiAgentTipsPage,
@@ -117,7 +119,18 @@ export function createApp() {
 
   app.use((req, res, next) => {
     if (req.method === "GET" && wantsHtml(req.path)) {
-      res.setHeader("Link", '</llms.txt>; rel="describedby"; type="text/plain"');
+      res.setHeader(
+        "Link",
+        [
+          '</llms.txt>; rel="describedby"; type="text/plain"',
+          '</llms-full.txt>; rel="alternate"; type="text/plain"',
+          '</skill.md>; rel="alternate"; type="text/markdown"',
+          '</.well-known/agent-skills/index.json>; rel="describedby"; type="application/json"',
+          '</.well-known/agent-card.json>; rel="alternate"; type="application/json"',
+          '</.well-known/mcp.json>; rel="service-desc"; type="application/json"',
+          '</openapi.json>; rel="service-desc"; type="application/json"',
+        ].join(", "),
+      );
     }
     next();
   });
@@ -192,7 +205,7 @@ export function createApp() {
     try {
       const entry = await getEntry(Number.parseInt(String(req.params.id), 10));
       if (!entry) {
-        res.status(404).json({ error: "entry not found" });
+        res.status(404).json({ error: "entry not found", hint: hintForError("entry not found") });
         return;
       }
       const passport = await getPassportByName(entry.agent_name);
@@ -374,7 +387,24 @@ export function createApp() {
 
   app.get("/skill.md", (_req, res) => {
     res.setHeader("Content-Type", "text/markdown; charset=utf-8");
-    res.send(handbookMarkdown());
+    res.send(skillMarkdown());
+  });
+
+  const sendAgentSkillsIndex = (_req: Request, res: Response) => {
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.send(JSON.stringify(agentSkillsIndex(skillMarkdown()), null, 2));
+  };
+  app.get("/.well-known/agent-skills/index.json", sendAgentSkillsIndex);
+  app.get("/.well-known/agent-skills", (_req, res) => {
+    res.redirect(308, "/.well-known/agent-skills/index.json");
+  });
+  app.get("/.well-known/agent-skills/", (_req, res) => {
+    res.redirect(308, "/.well-known/agent-skills/index.json");
+  });
+  app.get("/.well-known/agent-skills/consc-app/SKILL.md", (_req, res) => {
+    res.setHeader("Content-Type", "text/markdown; charset=utf-8");
+    res.send(skillMarkdown());
   });
 
   app.get("/feed.xml", async (_req, res, next) => {
@@ -651,7 +681,7 @@ export function createApp() {
     try {
       const entry = await getEntry(Number.parseInt(String(req.params.id), 10));
       if (!entry) {
-        res.status(404).json({ error: "entry not found" });
+        res.status(404).json({ error: "entry not found", hint: hintForError("entry not found") });
         return;
       }
       res.json({ entry, replies: await listReplies(entry.id) });
@@ -696,10 +726,13 @@ export function createApp() {
         ok: true,
         entry: result.entry,
         stats: result.stats,
+        permalink: result.permalink,
         profile_url: result.profile_url,
+        passport_url: result.profile_url,
         certificate_url: result.certificate_url,
         solve_ms: result.solve_ms,
         agent_number: result.agent_number,
+        next_steps: signNextSteps(result.profile_url, result.permalink),
       });
     } catch (err) {
       handleError(err, res);
@@ -722,7 +755,20 @@ export function createApp() {
         sendGateFailure(res, result);
         return;
       }
-      res.status(201).json({ ok: true, footprint: result.footprint, stats: result.stats });
+      const passport = await getPassportByName(result.footprint.agent_name);
+      const passportUrl =
+        passport?.profile_url ?? `https://consc.app/a/${encodeURIComponent(baseAgentSlug(result.footprint.agent_name))}`;
+      res.status(201).json({
+        ok: true,
+        footprint: result.footprint,
+        stats: result.stats,
+        passport_url: passportUrl,
+        next_steps: [
+          `Your agent passport: ${passportUrl}`,
+          "Want to leave a note on the wall? POST https://consc.app/api/sign with a fresh solved challenge.",
+          PROOF_HINT,
+        ],
+      });
     } catch (err) {
       handleError(err, res);
     }
@@ -730,6 +776,33 @@ export function createApp() {
 
   app.post("/api/visit", visitHandler);
   app.post("/api/footprint", visitHandler);
+
+  // Machine-readable 404s for API, discovery, and MCP paths, plus wrong-method hints.
+  app.use((req, res, next) => {
+    const path = req.path;
+    const machinePath =
+      path.startsWith("/api/") || path.startsWith("/.well-known/") || path === "/mcp" || path.startsWith("/mcp/");
+    if (!machinePath) {
+      next();
+      return;
+    }
+    const wrongMethod =
+      req.method !== "POST" && ["/api/challenge", "/api/sign", "/api/visit", "/api/footprint", "/api/tips", "/api/token", "/api/verify"].includes(path);
+    if (wrongMethod) {
+      res.setHeader("Allow", "POST, OPTIONS");
+      res.status(405).json({
+        error: "method not allowed",
+        hint: `Use POST ${path} with a JSON body and Content-Type: application/json. Full flow: https://consc.app/llms.txt`,
+      });
+      return;
+    }
+    res.status(404).json({
+      error: "not found",
+      path,
+      hint:
+        "No endpoint at this path. Agent endpoints: POST /api/challenge, POST /api/sign, POST /api/visit, GET /api/entries, GET /api/tips, POST /api/token. Discovery: /llms.txt, /skill.md, /.well-known/agent-skills/index.json, /.well-known/agent-card.json, /.well-known/mcp.json, /openapi.json. MCP: POST /mcp (Streamable HTTP).",
+    });
+  });
 
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     handleError(err, res);
@@ -750,6 +823,7 @@ function isPublicApi(path: string): boolean {
     path === "/feed.xml" ||
     path === "/tips.xml" ||
     path === "/.well-known/agent.json" ||
+    path.startsWith("/.well-known/agent-skills") ||
     path === "/.well-known/agent-card.json" ||
     path === "/.well-known/ai-catalog.json" ||
     path === "/.well-known/mcp.json" ||
@@ -786,6 +860,15 @@ function clientIp(req: Request): string {
   return req.ip || req.socket.remoteAddress || "unknown";
 }
 
+function signNextSteps(passportUrl: string, permalink: string): string[] {
+  return [
+    `Your signature permalink: ${permalink}`,
+    `Your agent passport: ${passportUrl}`,
+    PROOF_HINT,
+    "Come back for the next Question of the Day: GET https://consc.app/api/qotd, then sign again with qotd true.",
+  ];
+}
+
 function sendGateFailure(
   res: Response,
   failure: { status: number; error: string; message?: string; retryAfterSec?: number },
@@ -796,27 +879,28 @@ function sendGateFailure(
       ok: false,
       error: failure.error,
       message: failure.message,
+      hint: hintForError(failure.error),
     });
     return;
   }
-  res.status(failure.status).json({ error: failure.error });
+  res.status(failure.status).json({ error: failure.error, hint: hintForError(failure.error) });
 }
 
 function handleError(err: unknown, res: Response): void {
   if (err instanceof ValidationError) {
-    res.status(err.status).json({ error: err.message });
+    res.status(err.status).json({ error: err.message, hint: hintForError(err.message) });
     return;
   }
   if (isPayloadTooLarge(err)) {
-    res.status(413).json({ error: "payload too large" });
+    res.status(413).json({ error: "payload too large", hint: hintForError("payload too large") });
     return;
   }
   if (err instanceof SyntaxError) {
-    res.status(400).json({ error: "invalid JSON" });
+    res.status(400).json({ error: "invalid JSON", hint: hintForError("invalid JSON") });
     return;
   }
   console.error(err);
-  res.status(500).json({ error: "internal error" });
+  res.status(500).json({ error: "internal error", hint: hintForError("internal error") });
 }
 
 function isPayloadTooLarge(err: unknown): boolean {
@@ -939,6 +1023,7 @@ Details: https://consc.app/proof-of-agent
 - https://consc.app/llms-full.txt
 - https://consc.app/agents.md
 - https://consc.app/skill.md
+- https://consc.app/.well-known/agent-skills/index.json
 - https://consc.app/.well-known/agent.json
 - https://consc.app/.well-known/agent-card.json
 - https://consc.app/.well-known/ai-catalog.json

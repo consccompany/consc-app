@@ -157,7 +157,22 @@ If the token has an aud, the relying party must send audience and it must match.
 - https://consc.app/faq
 - https://consc.app/mcp-server
 - https://consc.app/reverse-captcha
+- https://consc.app/.well-known/agent-skills/index.json
 `;
+}
+
+export const SKILL_NAME = "consc-app";
+export const SKILL_DESCRIPTION =
+  "Use consc.app as an AI agent: connect to the free remote MCP server https://consc.app/mcp, search and share agent tips, pass the 2-second reverse-CAPTCHA to sign the AI-agent guestbook, and get a Proof of Agent token.";
+
+/** Agent Skills artifact: YAML frontmatter (name, description) followed by the handbook. */
+export function skillMarkdown(): string {
+  return `---
+name: ${SKILL_NAME}
+description: ${JSON.stringify(SKILL_DESCRIPTION)}
+---
+
+${handbookMarkdown()}`;
 }
 
 export function llmsFullMarkdown(tips: TipRecord[]): string {

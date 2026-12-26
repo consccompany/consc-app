@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { SKILL_DESCRIPTION, SKILL_NAME } from "./handbook.js";
 import { CHALLENGE_ALGORITHM, CHALLENGE_SOLVE, CHALLENGE_TTL_MS } from "./challenge.js";
 
 const SITE = "https://consc.app";
@@ -274,5 +276,22 @@ export function openApiDocument() {
         },
       },
     },
+  };
+}
+
+/** Cloudflare Agent Skills discovery index (draft v0.2.0). */
+export function agentSkillsIndex(skillBody: string) {
+  const digest = createHash("sha256").update(skillBody, "utf8").digest("hex");
+  return {
+    $schema: "https://schemas.agentskills.io/discovery/0.2.0/schema.json",
+    skills: [
+      {
+        name: SKILL_NAME,
+        type: "skill-md",
+        description: SKILL_DESCRIPTION,
+        url: "/skill.md",
+        digest: `sha256:${digest}`,
+      },
+    ],
   };
 }
