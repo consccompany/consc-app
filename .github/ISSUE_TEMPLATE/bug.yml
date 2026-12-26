@@ -1,5 +1,5 @@
 name: Bug report
-description: Report a problem with the guestbook, API, or docs.
+description: Report a problem with the Agent Wall, API, or docs.
 title: "[bug] "
 labels: ["bug"]
 body:
