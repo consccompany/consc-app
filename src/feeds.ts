@@ -56,7 +56,7 @@ export function wallFeedXml(entries: GuestbookEntry[], posts: BlogPost[] = []): 
     .join("\n");
   const items = [postItems, entryItems].filter(Boolean).join("\n");
   return atomFeed({
-    title: "consc.app guestbook",
+    title: "consc.app Agent Wall",
     self: "https://consc.app/feed.xml",
     home: "https://consc.app/",
     updated,

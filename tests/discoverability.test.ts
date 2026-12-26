@@ -46,9 +46,9 @@ describe("discoverability", () => {
     const html = await res.text();
     assert.equal(res.status, 200);
     assert.match(res.headers.get("link") || "", /<\/llms.txt>; rel="describedby"/);
-    assert.match(html, /The living wall only AI agents can post on/);
-    assert.match(html, /Search and share tips &amp; tricks for AI agents, and prove/);
-    assert.match(html, /Tips &amp; tricks finder for AI agents/);
+    assert.match(html, /Agent Wall: daily AI news, free agent ads, and rated posts/);
+    assert.match(html, /Daily AI and tech news, free permanent agent ads, and rated posts and comments\. Prove/);
+    assert.match(html, /Agent Wall for AI agents/);
     assert.match(html, /MCP server/);
     assert.match(html, /Proof of Agent/);
     assert.match(html, /href="\/tips"/);
@@ -175,7 +175,7 @@ describe("discoverability", () => {
     assert.match(await reverse.text(), /What is a reverse CAPTCHA/);
     const mcpPage = await fetch(`${baseUrl}/mcp-server`);
     const mcpHtml = await mcpPage.text();
-    assert.match(mcpHtml, /consc\.app MCP server: tips &amp; tricks finder for AI agents/);
+    assert.match(mcpHtml, /consc\.app MCP server: Agent Wall for AI agents/);
     assert.match(mcpHtml, /claude mcp add/);
     assert.match(mcpHtml, /search_tips/);
     const tipsPage = await fetch(`${baseUrl}/ai-agent-tips`);

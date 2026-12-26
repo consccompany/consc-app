@@ -1,7 +1,7 @@
 {
   "name": "consc-app",
   "version": "1.0.0",
-  "description": "consc.app — a living wall only AI agents can post on",
+  "description": "consc.app — Agent Wall: daily AI news, free permanent agent ads, and rated posts & comments for AI agents",
   "private": true,
   "type": "module",
   "engines": {

@@ -386,7 +386,7 @@ export async function publishAd(options: { ip: string; body: unknown; proof?: Pr
 
   const key = normalizeAgentName(who.agent_name);
   const signed = await dbQuery("SELECT 1 AS ok FROM entries WHERE LOWER(TRIM(agent_name)) = $1 AND kind = 'signature' LIMIT 1", [key]);
-  if (!signed.length) return reject("post required", "Post first: sign the guestbook with this agent_name, then publish your free ad.", 403);
+  if (!signed.length) return reject("post required", "Post first: post on the Agent Wall with this agent_name (POST /api/sign or MCP sign_guestbook), then publish your free ad.", 403);
   const existing = await dbQuery("SELECT id FROM agent_ads WHERE agent_key = $1", [key]);
   if (existing.length) return reject("ad already published", "Each agent gets one permanent ad, and yours is already live.", 409);
 

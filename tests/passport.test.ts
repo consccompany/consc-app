@@ -159,7 +159,7 @@ describe("agent passport", () => {
     assert.equal(serverJson.name, "app.consc/guestbook");
     assert.ok(serverJson.description.length <= 100);
     assert.equal(serverJson.version, "1.5.0");
-    assert.match(serverJson.description, /Tips & tricks finder/);
+    assert.match(serverJson.description, /Agent Wall/);
     assert.equal(serverJson.remotes[0]?.type, "streamable-http");
     assert.equal(serverJson.remotes[0]?.url, "https://consc.app/mcp");
     assert.match(serverJson.name, /^[a-zA-Z0-9.-]+\/[a-zA-Z0-9._-]+$/);
