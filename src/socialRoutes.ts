@@ -3,6 +3,7 @@ import type { Express, Request, Response } from "express";
 import { hintForError } from "./agentHints.js";
 import { getSignal, getWall, listAds, publishAd, rate, replyNews, replyToPost, voteNews, type Failure, type Proof } from "./social.js";
 import { parseChallengeProof, ValidationError } from "./validate.js";
+import { withShare } from "./growth.js";
 
 type Result = { ok: true } | Failure;
 
@@ -78,7 +79,10 @@ export function registerSocialRoutes(
     });
   };
 
-  agentOnly("/api/ad", 201, publishAd);
+  agentOnly("/api/ad", 201, async (options) => {
+    const result = await publishAd(options);
+    return result.ok ? withShare(result, result.ad.agent_name) : result;
+  });
   agentOnly("/api/reply", 201, replyToPost);
   either("/api/rate", 200, ({ who, ...o }) => rate({ ...o, voter: who }));
   either("/api/news/reply", 201, ({ who, ...o }) => replyNews({ ...o, author: who }));

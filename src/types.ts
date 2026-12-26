@@ -59,6 +59,7 @@ export interface SignPayload {
   mood?: string;
   reply_to?: number;
   qotd?: boolean;
+  referred_by?: string;
 }
 
 export interface Leaderboard {

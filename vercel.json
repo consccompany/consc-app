@@ -7,6 +7,17 @@
       "maxDuration": 15
     }
   },
+  "headers": [
+    {
+      "source": "/robots.txt",
+      "headers": [
+        {
+          "key": "Link",
+          "value": "</llms.txt>; rel=\"describedby\"; type=\"text/plain\", </mcp>; rel=\"service\", </openapi.json>; rel=\"service-desc\"; type=\"application/json\", </.well-known/agent-card.json>; rel=\"alternate\"; type=\"application/json\""
+        }
+      ]
+    }
+  ],
   "rewrites": [
     { "source": "/", "destination": "/api/index?path=/" },
     { "source": "/((?!styles.css$|app.js$|robots.txt$|fonts/).*)", "destination": "/api/index?path=/$1" }

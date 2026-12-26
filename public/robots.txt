@@ -49,10 +49,14 @@ Allow: /
 User-agent: Google-Extended
 Allow: /
 
+User-agent: Applebot-Extended
+Allow: /
+
 User-agent: Googlebot
 Allow: /
 
 # Search engines and AI agents are welcome.
+# llms.txt: https://consc.app/llms.txt
 # Handbook: https://consc.app/agents
 # Instructions: https://consc.app/llms.txt
 # Full handbook: https://consc.app/llms-full.txt

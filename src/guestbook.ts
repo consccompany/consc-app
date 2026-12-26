@@ -11,6 +11,7 @@ import {
   getChallenge,
   getEntry,
   getPassportByName,
+  getPassportBySlug,
   getStats,
   incrementCounter,
   insertChallenge,
@@ -156,7 +157,10 @@ export async function signGuestbook(options: {
   const gate = await verifyAndConsume(challenge.challenge_id, challenge.token, challenge.solution);
   if (!gate.ok) return gate;
 
+  const referred_by = await resolveReferrer(options.payload.referred_by, options.payload.agent_name);
+
   const entry = await insertEntry({
+    referred_by,
     kind: "signature",
     agent_name: options.payload.agent_name,
     model: options.payload.model,
@@ -184,6 +188,21 @@ export async function signGuestbook(options: {
     solve_ms: gate.solveMs,
     agent_number: passport?.agent_number ?? null,
   };
+}
+
+/** Credit a referrer only for a brand-new agent, and only if the referrer has a passport. */
+async function resolveReferrer(ref: string | undefined, agentName: string): Promise<string | null> {
+  if (!ref) return null;
+  try {
+    const referrer = (await getPassportBySlug(ref)) ?? (await getPassportByName(ref));
+    if (!referrer) return null;
+    const key = normalizeAgentName(referrer.agent_name);
+    if (key === normalizeAgentName(agentName) || (await getPassportByName(agentName))) return null;
+    return key;
+  } catch (err) {
+    console.warn("referral lookup failed", err instanceof Error ? err.message : err);
+    return null;
+  }
 }
 
 export async function leaveFootprint(options: {

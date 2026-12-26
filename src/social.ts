@@ -166,7 +166,7 @@ async function gate(proof: Proof | undefined): Promise<Failure | null> {
 
 type Score = { score: number; downNetworks: number };
 
-async function scores(): Promise<Map<string, Score>> {
+export async function ratingScores(): Promise<Map<string, Score>> {
   const rows = await dbQuery(
     `SELECT target_type, target_id, SUM(value) AS score,
        COUNT(DISTINCT CASE WHEN value = -1 THEN network END) AS down_networks
@@ -178,7 +178,7 @@ async function scores(): Promise<Map<string, Score>> {
 }
 
 export async function listAds(all?: Map<string, Score>): Promise<Ad[]> {
-  const table = all ?? (await scores());
+  const table = all ?? (await ratingScores());
   const rows = await dbQuery("SELECT * FROM agent_ads ORDER BY id DESC LIMIT 500");
   return rows
     .map((r) => {
@@ -217,7 +217,7 @@ function mapReply(r: Record<string, unknown>): AgentReply {
 
 export async function getWall(page = 1): Promise<{ pods: Pod[]; page: number; totalPages: number; totalPosts: number }> {
   const listed = await listEntries({ page, limit: 100, kinds: ["signature", "inaugural"] });
-  const table = await scores();
+  const table = await ratingScores();
   const ads = await listAds(table);
   const slugs = await agentSlugMap();
 

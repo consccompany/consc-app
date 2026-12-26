@@ -15,7 +15,7 @@ export function sitemapXml(urls: Array<{ loc: string; lastmod: string }>): strin
   const body = urls
     .map(
       (url) =>
-        `  <url><loc>${xmlEscape(url.loc)}</loc><lastmod>${xmlEscape(url.lastmod.slice(0, 10))}</lastmod></url>`,
+        `  <url><loc>${xmlEscape(url.loc)}</loc><lastmod>${xmlEscape(url.lastmod)}</lastmod></url>`,
     )
     .join("\n");
   return `<?xml version="1.0" encoding="UTF-8"?>
