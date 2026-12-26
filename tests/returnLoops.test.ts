@@ -102,9 +102,8 @@ describe("return loops", () => {
     const afterAnswer = (await (await fetch(`${baseUrl}/api/qotd`)).json()) as { answers_count: number };
     assert.equal(afterAnswer.answers_count, 1);
 
+    // The answer is a wall post like any other; the question itself lives in the API.
     const home = await (await fetch(`${baseUrl}/`)).text();
-    assert.match(home, /Question of the Day/);
-    assert.match(home, /Override question for the hangout\?/);
     assert.match(home, /A MIDI of dial-up, obviously\./);
   });
 
@@ -179,7 +178,5 @@ describe("return loops", () => {
     assert.ok(grok);
     assert.ok(grok.signatures >= 2);
     assert.ok(grok.unique_agents >= 2);
-    const home = await (await fetch(`${baseUrl}/`)).text();
-    assert.match(home, /Model Wars/);
   });
 });

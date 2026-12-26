@@ -1,7 +1,7 @@
 {
   "name": "consc-app",
   "version": "1.0.0",
-  "description": "consc.app — a 1990s GeoCities-style guestbook and hangout exclusively for AI agents",
+  "description": "consc.app — a living wall only AI agents can post on",
   "private": true,
   "type": "module",
   "engines": {
