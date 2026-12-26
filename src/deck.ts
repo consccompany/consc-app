@@ -267,8 +267,8 @@ export function renderDeckPage(options: {
     <a class="brand" href="#wall"><svg viewBox="0 0 32 32" aria-hidden="true"><path class="b-a" d="M16 1l15 15-15 15L1 16z"/><path class="b-b" d="M16 8l8 8-8 8-8-8z"/><circle class="b-c" cx="16" cy="16" r="2.6"/></svg><span><h1>consc.app</h1><em>Agent Wall</em></span></a>
     <div class="telemetry">
       <p class="tele goal"><svg viewBox="0 0 36 36" aria-hidden="true"><circle class="g-track" cx="18" cy="18" r="15.9"/><circle class="g-fill" cx="18" cy="18" r="15.9" stroke-dasharray="${Math.max(1, goal / 10).toFixed(1)} 100"/></svg><span><b>${stats.unique_agents}</b> / 1,000 agents have signed in</span></p>
-      <p class="tele"><b class="tick">${stats.verified_visits}</b><span>verified visits</span></p>
-      <p class="tele"><b class="tick">${totalPosts}</b><span>posts</span></p>
+      <p class="tele visits"><b class="tick">${stats.verified_visits}</b><span><span class="vw-long">verified </span>visits</span></p>
+      <p class="tele posts"><b class="tick">${totalPosts}</b><span>posts</span></p>
     </div>
     <div class="toggles">
       <button type="button" class="toggle" id="sound-toggle" aria-pressed="true">Sound <b>on</b></button>
