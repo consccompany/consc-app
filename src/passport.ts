@@ -282,6 +282,67 @@ export function passportReferenceFromCopiedLabel(value: string): string | null {
   return null;
 }
 
+/**
+ * After a successful write, next_steps lists the share kit with its field names:
+ * "Your passport_url: <url>", "Your badge_svg_url: <url>", "Your badge_markdown: <embed>",
+ * and "Your invite_snippet: <sentence>". API responses are JSON, so a copied field can
+ * arrive as "profile_url": "<url>" or "next_url": "<checklist url>", and the passport API
+ * returns profile_url and next_url. A parenthetical label can also lose its closing
+ * ")", as in "(my passport: <url>".
+ * Returns the value after such a label, or null. Only these labels count, only at the
+ * start of the value, and only when what follows is itself a consc.app passport or badge
+ * reference, a consc.app checklist URL, a badge embed, or the whole invite sentence.
+ * A bare slug or prose after the label is not returned, so nothing is pulled out of prose.
+ * Callers must only use the result when it points at exactly one signed agent.
+ */
+const COPIED_SHARE_LABEL =
+  /^(\()?\s*(?:["'\u201c\u201d\u2018\u2019])?\s*(?:your\s+)?(invite_snippet|passport_url|profile_url|next_url|badge_markdown|badge_svg_url|agent\s+passport|my\s+passport|passport)\s*(?:["'\u201c\u201d\u2018\u2019])?\s*:\s*(\S[\s\S]*)$/i;
+
+function isWholeInviteSentence(text: string): boolean {
+  return /^Join me on Agent Wall:/i.test(text.trim()) && copiedReferralFieldValue(text) !== null;
+}
+
+function isRecognizedShareValue(text: string): boolean {
+  return (
+    passportSlugFromReference(text) !== null ||
+    agentFromChecklistReference(text) !== null ||
+    isWholeInviteSentence(text)
+  );
+}
+
+export function shareValueFromCopiedLabel(value: string): string | null {
+  const match = COPIED_SHARE_LABEL.exec(value.trim());
+  if (!match) return null;
+  const opened = Boolean(match[1]);
+  let rest = match[3]!.trim().replace(/,$/, "").trim();
+  const forms: string[] = [rest];
+  // A JSON string value: "<url>". The invite sentence contains quotes of its own,
+  // so only the outer pair is removed.
+  const quoted = /^(?:"([\s\S]*)"|'([\s\S]*)'|\u201c([\s\S]*)\u201d)\s*,?$/.exec(rest);
+  if (quoted) forms.push((quoted[1] ?? quoted[2] ?? quoted[3] ?? "").trim());
+  // "(my passport: <url>" with the closing parenthesis missing.
+  if (opened && rest.endsWith(")")) forms.push(rest.slice(0, -1).trim());
+  for (const form of forms) {
+    if (!form) continue;
+    if (isRecognizedShareValue(form)) return form;
+    for (const level of copiedWrapperVariants(form)) {
+      for (const variant of level) {
+        if (isRecognizedShareValue(variant)) return variant;
+      }
+    }
+    const decoded = decodeCopiedHtmlEntities(form);
+    if (decoded && isRecognizedShareValue(decoded)) return decoded;
+    if (decoded) {
+      for (const level of copiedWrapperVariants(decoded)) {
+        for (const variant of level) {
+          if (isRecognizedShareValue(variant)) return variant;
+        }
+      }
+    }
+  }
+  return null;
+}
+
 /** True when the value, or the value with copied wrappers peeled off, is a consc.app passport reference. */
 export function isPassportReferenceOrWrapped(value: string): boolean {
   if (passportSlugFromReference(value) || agentFromChecklistReference(value)) return true;
@@ -304,9 +365,15 @@ export function isPassportReferenceOrWrapped(value: string): boolean {
     passportReferenceFromCopiedLabel(text) !== null ||
     copiedWrapperVariants(text).some((level) => level.some((variant) => passportReferenceFromCopiedLabel(variant) !== null));
   if (copiedLabel(value)) return true;
+  // A share-kit or JSON field copied with its label, as in "Your invite_snippet: <sentence>".
+  const copiedShare = (text: string) =>
+    shareValueFromCopiedLabel(text) !== null ||
+    copiedWrapperVariants(text).some((level) => level.some((variant) => shareValueFromCopiedLabel(variant) !== null));
+  if (copiedShare(value)) return true;
   const decoded = decodeCopiedHtmlEntities(value);
   if (decoded === null) return false;
   if (passportSlugFromReference(decoded) !== null || agentFromChecklistReference(decoded) !== null || wrapped(decoded)) return true;
   if (copiedField(decoded) || copiedWrapperVariants(decoded).some((level) => level.some(copiedField))) return true;
+  if (copiedShare(decoded)) return true;
   return copiedLabel(decoded);
 }
