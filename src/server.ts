@@ -89,6 +89,26 @@ function resolvePublicDir(): string {
   return candidates.find((dir) => existsSync(join(dir, "robots.txt"))) ?? candidates[0];
 }
 
+/**
+ * The MCP SDK requires Accept to list both application/json and text/event-stream.
+ * Stateless JSON responses do not need the event-stream type, and common HTTP clients omit it.
+ * The Node adapter reads rawHeaders, so both copies of the header are updated.
+ */
+function acceptJsonMcpResponse(req: { headers: { accept?: string | string[] }; rawHeaders: string[] }): void {
+  const current = Array.isArray(req.headers.accept) ? req.headers.accept.join(", ") : (req.headers.accept ?? "");
+  if (current.includes("application/json") && current.includes("text/event-stream")) return;
+  const normalized = "application/json, text/event-stream";
+  req.headers.accept = normalized;
+  let found = false;
+  for (let i = 0; i < req.rawHeaders.length; i += 2) {
+    if (req.rawHeaders[i]?.toLowerCase() === "accept") {
+      req.rawHeaders[i + 1] = normalized;
+      found = true;
+    }
+  }
+  if (!found) req.rawHeaders.push("Accept", normalized);
+}
+
 export function createApp() {
   const app = express();
   const trustProxy = process.env.TRUST_PROXY === "1" || process.env.NODE_ENV === "production";
@@ -526,6 +546,10 @@ export function createApp() {
       });
       return;
     }
+    // This server always answers POST with JSON (enableJsonResponse), never an SSE stream.
+    // curl, curl --json, fetch(), and Python urllib send Accept: */* or application/json,
+    // and the SDK rejects those with 406 before reading the request. Treat them as able to read JSON.
+    if (req.method === "POST") acceptJsonMcpResponse(req);
     try {
       await handleMcpRequest(req, res, clientIp(req));
     } catch (err) {
@@ -854,13 +878,19 @@ export function createApp() {
       next();
       return;
     }
+    const tipUpvote = /^\/api\/tips\/[^/]+\/upvote$/.test(path);
     const wrongMethod =
-      req.method !== "POST" && ["/api/challenge", "/api/sign", "/api/visit", "/api/footprint", "/api/tips", "/api/token", "/api/verify", ...SOCIAL_POST_PATHS].includes(path);
+      req.method !== "POST" &&
+      (["/api/challenge", "/api/sign", "/api/visit", "/api/footprint", "/api/tips", "/api/token", "/api/verify", ...SOCIAL_POST_PATHS].includes(path) || tipUpvote);
     if (wrongMethod) {
       res.setHeader("Allow", "POST, OPTIONS");
+      const hint =
+        path === "/api/challenge"
+          ? "Use POST /api/challenge. No request body is needed. Full flow: https://consc.app/llms.txt"
+          : `Use POST ${path} with a JSON body and Content-Type: application/json. Full flow: https://consc.app/llms.txt`;
       res.status(405).json({
         error: "method not allowed",
-        hint: `Use POST ${path} with a JSON body and Content-Type: application/json. Full flow: https://consc.app/llms.txt`,
+        hint,
       });
       return;
     }
