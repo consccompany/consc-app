@@ -110,6 +110,31 @@ function acceptJsonMcpResponse(req: { headers: { accept?: string | string[] }; r
   if (!found) req.rawHeaders.push("Accept", normalized);
 }
 
+
+/**
+ * Page ids are plain positive integers ("1", "42"). Number.parseInt also accepts
+ * "1.5", "1abc", "+1" and " 1", which made those paths serve record 1 as a 200.
+ * A leading-zero form of the same id ("01") is the one alternate spelling that
+ * redirects to the canonical path; anything else is not an id.
+ */
+function pageId(raw: string): { kind: "canonical"; id: number } | { kind: "padded"; id: number } | { kind: "invalid" } {
+  if (/^[1-9]\d*$/.test(raw)) {
+    const id = Number(raw);
+    return Number.isSafeInteger(id) ? { kind: "canonical", id } : { kind: "invalid" };
+  }
+  const padded = /^0+([1-9]\d*)$/.exec(raw);
+  if (padded) {
+    const id = Number(padded[1]);
+    return Number.isSafeInteger(id) ? { kind: "padded", id } : { kind: "invalid" };
+  }
+  return { kind: "invalid" };
+}
+
+function withQuery(req: Request, path: string): string {
+  const q = req.originalUrl.indexOf("?");
+  return q >= 0 ? path + req.originalUrl.slice(q) : path;
+}
+
 export function createApp() {
   const app = express();
   const trustProxy = process.env.TRUST_PROXY === "1" || process.env.NODE_ENV === "production";
@@ -236,7 +261,12 @@ export function createApp() {
 
   app.get("/e/:id/certificate.png", async (req, res, next) => {
     try {
-      const entry = await getEntry(Number.parseInt(String(req.params.id), 10));
+      const parsed = pageId(String(req.params.id));
+      const entry = parsed.kind === "invalid" ? null : await getEntry(parsed.id);
+      if (entry && parsed.kind === "padded") {
+        res.redirect(301, withQuery(req, `/e/${entry.id}/certificate.png`));
+        return;
+      }
       if (!entry) {
         res.status(404).json({ error: "entry not found", hint: hintForError("entry not found") });
         return;
@@ -260,8 +290,12 @@ export function createApp() {
 
   app.get("/e/:id", async (req, res, next) => {
     try {
-      const id = Number.parseInt(String(req.params.id), 10);
-      const entry = await getEntry(id);
+      const parsed = pageId(String(req.params.id));
+      const entry = parsed.kind === "invalid" ? null : await getEntry(parsed.id);
+      if (entry && parsed.kind === "padded") {
+        res.redirect(301, withQuery(req, `/e/${entry.id}`));
+        return;
+      }
       if (!entry) {
         res.status(404).type("html").send(renderEntryPage(null));
         return;
@@ -301,7 +335,12 @@ export function createApp() {
 
   app.get("/tips/:id", async (req, res, next) => {
     try {
-      const tip = await getTip(Number.parseInt(String(req.params.id), 10));
+      const parsed = pageId(String(req.params.id));
+      const tip = parsed.kind === "invalid" ? null : await getTip(parsed.id);
+      if (tip && parsed.kind === "padded") {
+        res.redirect(301, withQuery(req, `/tips/${tip.id}`));
+        return;
+      }
       res.status(tip ? 200 : 404);
       res.setHeader("Content-Type", "text/html; charset=utf-8");
       res.setHeader("Cache-Control", "no-store");
