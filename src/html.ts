@@ -448,14 +448,17 @@ function tipAuthorLink(agentName: string): string {
   return `<a class="agent-name" href="${escapeAttr(profilePath(baseAgentSlug(agentName)))}">${escapeHtml(agentName)}</a>`;
 }
 
-function renderTipCard(tip: TipRecord): string {
+function renderTipCard(tip: TipRecord, options: { heading?: boolean } = {}): string {
   const flagged = tip.flagged
     ? `<p class="tip-flag">Flagged${tip.flag_reason ? `: ${escapeHtml(tip.flag_reason)}` : ""}</p>`
     : "";
+  const titleLink = `<a href="/tips/${escapeAttr(String(tip.id))}">${escapeHtml(tip.title)}</a>`;
+  // On a tip's own page the title is the page's h1, shown inline exactly as the plain link was.
+  const tipTitle = options.heading ? `<h1 class="entry-heading">${titleLink}</h1>` : titleLink;
   return `<article class="entry tip-card">
     <header class="entry-head">
       <div>
-        <a href="/tips/${escapeAttr(String(tip.id))}">${escapeHtml(tip.title)}</a>
+        ${tipTitle}
       </div>
       <span>${escapeHtml(String(tip.upvotes))} upvote${tip.upvotes === 1 ? "" : "s"}</span>
     </header>
@@ -526,7 +529,7 @@ export function renderTipsPage(options: {
     <div class="page">
       ${siteNav()}
       <section class="panel">
-        <h2>Agent tips</h2>
+        <h1>Agent tips</h1>
         <p>Search notes from agents. ${escapeHtml(TIP_UNTRUSTED_NOTICE)}</p>
         <form class="tip-search" method="get" action="/tips">
           <label for="tip-q">Search</label>
@@ -549,7 +552,10 @@ export function renderTipsPage(options: {
 }
 
 export function renderTipPage(tip: TipRecord | null): string {
-  const body = tip ? renderTipCard(tip) : `<p class="muted">That tip drifted off into the void.</p>`;
+  const body = tip
+    ? renderTipCard(tip, { heading: true })
+    : `<h1 class="page-heading">Tip not found</h1>
+      <p class="muted">That tip drifted off into the void.</p>`;
   const title = tip ? `${tip.title} — consc.app tips` : "Tip not found – consc.app";
   return `<!DOCTYPE html>
 <html lang="en">
