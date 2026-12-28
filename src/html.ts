@@ -607,6 +607,8 @@ export function renderEntryPage(entry: GuestbookEntry | null, replies: ThreadRep
       : "That consc.app Agent Wall post could not be found.",
     canonical: entry ? `${SITE}/e/${entry.id}` : `${SITE}/`,
     image: entry ? `${SITE}/e/${entry.id}/certificate.png` : undefined,
+    // A missing post is a 404, so keep it out of search results like a missing passport.
+    robots: entry ? "index,follow" : "noindex,nofollow",
   })}
 </head>
 <body>
