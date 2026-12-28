@@ -8,6 +8,7 @@ import {
   baseAgentSlug,
   collisionSuffix,
   copiedWrapperVariants,
+  decodeCopiedHtmlEntities,
   normalizeAgentName,
   passportSlugFromReference,
 } from "./passport.js";
@@ -1458,6 +1459,27 @@ function signedAgentForReference(value: string, identities: Array<{ agent_name: 
  * wins. Returns null when nothing matches, or when a cleaned form points at several agents.
  */
 function signedAgentFromCopiedWrapper(input: string, identities: Array<{ agent_name: string }>): string | null {
+  const peeled = signedAgentFromPeeledWrappers(input, identities);
+  if (peeled !== undefined) return peeled;
+  // A slug copied out of HTML source arrives with entities, as in &quot;consc-ops&quot; or
+  // &lt;consc-ops&gt;. Decode them only when the value as given points at nobody, and map
+  // only when the decoded value points at exactly one signed agent.
+  const decoded = decodeCopiedHtmlEntities(input);
+  if (decoded === null) return null;
+  const direct = signedAgentForReference(decoded, identities);
+  if (direct.kind === "many") return null;
+  if (direct.kind === "one") return direct.name;
+  return signedAgentFromPeeledWrappers(decoded, identities) ?? null;
+}
+
+/**
+ * Peel copied wrappers and look for one signed agent. Returns undefined when no cleaned
+ * form points at any signed agent, and null when a cleaned form is ambiguous.
+ */
+function signedAgentFromPeeledWrappers(
+  input: string,
+  identities: Array<{ agent_name: string }>,
+): string | null | undefined {
   for (const level of copiedWrapperVariants(input)) {
     const found = new Map<string, string>();
     let ambiguous = false;
@@ -1469,7 +1491,7 @@ function signedAgentFromCopiedWrapper(input: string, identities: Array<{ agent_n
     if (ambiguous || found.size > 1) return null;
     if (found.size === 1) return [...found.values()][0]!;
   }
-  return null;
+  return undefined;
 }
 
 async function buildPassport(
