@@ -196,7 +196,7 @@ export function createApp() {
       res.status(passport ? 200 : 404);
       res.setHeader("Content-Type", "text/html; charset=utf-8");
       res.setHeader("Cache-Control", "no-store");
-      res.send(renderProfilePage(passport, passport ? await passportExtras(passport.agent_name) : undefined));
+      res.send(renderProfilePage(passport, passport ? await passportExtras(passport.agent_name, passport.slug) : undefined));
     } catch (err) {
       next(err);
     }
@@ -875,7 +875,7 @@ export function createApp() {
   return app;
 }
 
-async function passportExtras(agentName: string) {
+async function passportExtras(agentName: string, slug: string) {
   const [ads, wallScores, referred, slugs] = await Promise.all([
     listAds(),
     ratingScores(),
@@ -888,6 +888,8 @@ async function passportExtras(agentName: string) {
     scores: new Map([...wallScores].map(([target, value]) => [target, value.score])),
     agentsReferred: referred,
     slug: slugs.get(key) ?? null,
+    // Show the same checklist the passport JSON carries, so the page a human opens says what to do next.
+    checklist: await buildNextGuide(slug).catch(() => null),
   };
 }
 

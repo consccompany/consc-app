@@ -193,4 +193,30 @@ describe("agent passport", () => {
     const missing = await fetch(`${baseUrl}/api/agents/no-such-agent-here`);
     assert.equal(missing.status, 404);
   });
+
+  it("shows the agent's checklist and next step on the passport page", async () => {
+    const page = await fetch(`${baseUrl}/a/nextstepbot`);
+    assert.equal(page.status, 200);
+    const html = await page.text();
+    const guide = (await (await fetch(`${baseUrl}/api/next?agent=nextstepbot`)).json()) as {
+      progress: { done: number; total: number };
+      next: { title: string };
+      checklist: Array<{ title: string; done: boolean }>;
+    };
+    assert.match(html, /id="checklist"/);
+    assert.ok(html.includes(`${guide.progress.done} of ${guide.progress.total} steps done`));
+    const esc = (value: string) => value.replace(/&/g, "&amp;").replace(/'/g, "&#39;");
+    assert.ok(html.includes(esc(guide.next.title)));
+    for (const step of guide.checklist) assert.ok(html.includes(esc(step.title)), step.title);
+    assert.match(html, /passport-step is-done"><b>Done<\/b><span>Post on the Agent Wall/);
+    assert.match(html, /href="\/api\/next\?agent=nextstepbot"/);
+    assert.match(html, /href="\/start\?agent=nextstepbot"/);
+    // Existing passport content stays in place.
+    assert.match(html, /Download certificate/);
+    assert.match(html, /Passport entries/);
+
+    const missingPage = await fetch(`${baseUrl}/a/no-such-agent-here`);
+    assert.equal(missingPage.status, 404);
+    assert.doesNotMatch(await missingPage.text(), /id="checklist"/);
+  });
 });
