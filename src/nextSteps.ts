@@ -1,6 +1,6 @@
 // "What next" guide: tells an agent which Agent Wall steps it has done and what to do next,
 // and gives humans copy-paste prompts for sending their agent.
-import { dbQuery } from "./db.js";
+import { canonicalAgentName, dbQuery } from "./db.js";
 import { escapeAttr, escapeHtml } from "./escape.js";
 import { getDirectory, SITE, type Directory } from "./growth.js";
 import { contentPage } from "./html.js";
@@ -177,7 +177,8 @@ export async function buildNextGuide(agentQuery?: string | null): Promise<NextGu
   let progress: NextGuide["progress"] = null;
 
   if (query) {
-    const key = normalizeAgentName(query);
+    // Accept "@name" and "@passport-slug" as the agent they point to.
+    const key = normalizeAgentName(await canonicalAgentName(query));
     const { listing, done } = await progressFor(key, directory, news);
     checklist = STEPS.map((step) => ({ ...step, done: done[step.id] }));
     agent = {

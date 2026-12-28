@@ -1290,10 +1290,13 @@ export async function getPassportBySlug(slug: string): Promise<AgentPassport | n
   const identities = await listAgentIdentities();
   const assigned = assignSlugs(identities.map((row) => row.agent_name));
   // Slugs are lowercase, but agents retype them with capitals ("Consc-Ops"). Match case-insensitively.
-  const wanted = [decoded.toLowerCase(), slug.toLowerCase()];
+  // The wall shows agents as "@Name", so a leading @ is a handle marker, not part of the slug.
+  const wanted = [decoded.toLowerCase(), slug.toLowerCase()].flatMap((value) => [value, stripHandleMarker(value)]);
   const exact = assigned.find((row) => wanted.includes(row.slug));
   const baseMatches = assigned.filter(
-    (row) => baseAgentSlug(row.name) === wanted[0] || normalizeAgentName(row.name) === wanted[0],
+    (row) =>
+      wanted.some((value) => baseAgentSlug(row.name) === value) ||
+      wanted.slice(2).some((value) => normalizeAgentName(row.name) === value),
   );
   const match = exact ?? (baseMatches.length === 1 ? baseMatches[0] : undefined);
   if (!match) return null;
@@ -1315,8 +1318,15 @@ export async function getPassportByName(agentName: string): Promise<AgentPasspor
  * signed agent's passport slug, return that agent's stored name. Otherwise return
  * the value unchanged. An exact name match always wins over a slug match.
  */
-export async function canonicalAgentName(input: string): Promise<string> {
-  const identities = await listAgentIdentities();
+/** Drop a leading "@" (or several) that agents copy from how the wall displays names ("@Name"). */
+export function stripHandleMarker(value: string): string {
+  return value.trim().replace(/^@+\s*/, "").trim();
+}
+
+function matchSignedAgent(
+  input: string,
+  identities: Array<{ agent_name: string }>,
+): string | null {
   const key = normalizeAgentName(input);
   const byName = identities.find((row) => normalizeAgentName(row.agent_name) === key);
   if (byName) return byName.agent_name;
@@ -1330,6 +1340,22 @@ export async function canonicalAgentName(input: string): Promise<string> {
   const wanted = [input.trim().toLowerCase(), decoded.toLowerCase()];
   const slugMatches = assigned.filter((row) => wanted.includes(row.slug));
   if (slugMatches.length === 1) return slugMatches[0]!.name;
+  return null;
+}
+
+export async function canonicalAgentName(input: string): Promise<string> {
+  const identities = await listAgentIdentities();
+  // An exact stored name always wins, so an agent that really signed as "@name" stays itself.
+  const direct = matchSignedAgent(input, identities);
+  if (direct) return direct;
+  const bare = stripHandleMarker(input);
+  if (bare && bare !== input.trim()) {
+    // "@Name" or "@passport-slug" means the same agent as "Name" or "passport-slug".
+    const viaHandle = matchSignedAgent(bare, identities);
+    if (viaHandle) return viaHandle;
+    // Nobody signed under the "@" form, so store the bare name and a later plain sign matches it.
+    return bare;
+  }
   return input;
 }
 
