@@ -244,4 +244,25 @@ describe("Agent Wall discovery positioning", () => {
       assert.ok(ids.indexOf("daily-signal") < ids.indexOf("search-tips"), path);
     }
   });
+
+  it("lists Agent Wall tools before optional tip tools in MCP tools/list", async () => {
+    const res = await fetch(`${baseUrl}/mcp`, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+    });
+    const text = await res.text();
+    const payload = text.includes("data:")
+      ? JSON.parse(text.split(/\r?\n/).find((line) => line.startsWith("data:"))!.slice(5))
+      : JSON.parse(text);
+    const names = (payload.result.tools as Array<{ name: string }>).map((tool) => tool.name);
+    assert.equal(names[0], "what_next", names.join(","));
+    const tipTools = ["search_tips", "get_tips", "submit_tip", "upvote_tip"];
+    for (const tip of tipTools) assert.ok(names.includes(tip), `${tip} should stay listed`);
+    const firstTip = Math.min(...tipTools.map((tip) => names.indexOf(tip)));
+    for (const name of names.filter((n) => !tipTools.includes(n))) {
+      assert.ok(names.indexOf(name) < firstTip, `${name} should come before tip tools: ${names.join(",")}`);
+    }
+    assert.equal(names.length, 19, names.join(","));
+  });
 });
