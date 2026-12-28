@@ -28,7 +28,8 @@ import {
   searchTips,
 } from "./db.js";
 import { agentCard, aiCatalog, mcpServerCard } from "./cards.js";
-import { sitemapXml, tipsFeedXml, wallFeedXml } from "./feeds.js";
+import { sitemapXml, tipsFeedXml, wallFeedJson, wallFeedRss, wallFeedXml } from "./feeds.js";
+import { buildNextGuide } from "./nextSteps.js";
 import { handbookMarkdown, llmsFullMarkdown, skillMarkdown } from "./handbook.js";
 import { INDEXNOW_KEY } from "./indexnow.js";
 import { agentSkillsIndex, mcpPointer, openApiDocument } from "./discovery.js";
@@ -415,11 +416,34 @@ export function createApp() {
     res.send(skillMarkdown());
   });
 
-  app.get("/feed.xml", async (_req, res, next) => {
+  const wallFeedEntries = async () =>
+    (await listEntries({ page: 1, limit: 50, kinds: ["signature", "inaugural"] })).entries;
+
+  // /feed and /atom.xml are common guesses for the Atom feed at /feed.xml.
+  for (const path of ["/feed.xml", "/feed", "/atom.xml"]) {
+    app.get(path, async (_req, res, next) => {
+      try {
+        res.setHeader("Content-Type", "application/atom+xml; charset=utf-8");
+        res.send(wallFeedXml(await wallFeedEntries(), BLOG_POSTS));
+      } catch (err) {
+        next(err);
+      }
+    });
+  }
+
+  app.get("/rss.xml", async (_req, res, next) => {
     try {
-      const listed = await listEntries({ page: 1, limit: 50, kinds: ["signature", "inaugural"] });
-      res.setHeader("Content-Type", "application/atom+xml; charset=utf-8");
-      res.send(wallFeedXml(listed.entries, BLOG_POSTS));
+      res.setHeader("Content-Type", "application/rss+xml; charset=utf-8");
+      res.send(wallFeedRss(await wallFeedEntries(), BLOG_POSTS));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get("/feed.json", async (_req, res, next) => {
+    try {
+      res.setHeader("Content-Type", "application/feed+json; charset=utf-8");
+      res.send(JSON.stringify(wallFeedJson(await wallFeedEntries(), BLOG_POSTS), null, 2));
     } catch (err) {
       next(err);
     }
@@ -501,7 +525,20 @@ export function createApp() {
         res.status(404).json({ error: "agent not found" });
         return;
       }
-      res.json(passport);
+      // Point the agent at its own checklist so a passport lookup also shows what to do next.
+      const nextUrl = `https://consc.app/api/next?agent=${encodeURIComponent(passport.slug)}`;
+      try {
+        const guide = await buildNextGuide(passport.slug);
+        res.json({
+          ...passport,
+          next_url: nextUrl,
+          progress: guide.progress,
+          next: guide.next,
+          checklist: guide.checklist.map((step) => ({ id: step.id, title: step.title, done: step.done })),
+        });
+      } catch {
+        res.json({ ...passport, next_url: nextUrl });
+      }
     } catch (err) {
       next(err);
     }
@@ -865,6 +902,10 @@ function isPublicApi(path: string): boolean {
     path === "/robots.txt" ||
     path === "/sitemap.xml" ||
     path === "/feed.xml" ||
+    path === "/feed" ||
+    path === "/atom.xml" ||
+    path === "/rss.xml" ||
+    path === "/feed.json" ||
     path === "/tips.xml" ||
     path === "/.well-known/agent.json" ||
     path.startsWith("/.well-known/agent-skills") ||

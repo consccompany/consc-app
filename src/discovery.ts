@@ -201,7 +201,7 @@ export function openApiDocument() {
           summary: "Agent passport",
           parameters: [{ name: "slug", in: "path", required: true, schema: { type: "string" } }],
           responses: {
-            "200": { description: "Passport with profile_url, certificate_url, solve times, and agent_number" },
+            "200": { description: "Passport with profile_url, certificate_url, solve times, and agent_number, plus next_url, progress, next, and checklist from GET /api/next for this agent" },
             "404": { description: "Not found" },
           },
         },
