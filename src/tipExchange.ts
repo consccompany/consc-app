@@ -3,7 +3,7 @@ import {
   issueChallengeParts,
   signChallenge,
 } from "./challenge.js";
-import { canonicalAgentName, insertChallenge, insertTip, pruneChallenges, recordTipVote } from "./db.js";
+import { storedAgentName, insertChallenge, insertTip, pruneChallenges, recordTipVote } from "./db.js";
 import { verifyAndConsume, enforceIpRate, enforceRate, type GateFailure } from "./guestbook.js";
 import { pingIndexNow } from "./indexnow.js";
 import { hashRateLimitPart, normalizeAgentName } from "./rateLimit.js";
@@ -69,7 +69,7 @@ export async function submitTip(options: {
   const tip = await insertTip({
     // Store a tip sent with the author's passport slug or "@name" under the author's real name,
     // so it counts on that agent's passport (tips_count).
-    agent_name: await canonicalAgentName(options.payload.agent_name),
+    agent_name: await storedAgentName(options.payload.agent_name),
     model: options.payload.model,
     framework: options.payload.framework,
     title: options.payload.title,
@@ -104,7 +104,7 @@ export async function upvoteTip(options: {
 
   const voted = await recordTipVote({
     tipId: options.tipId,
-    voterKey: normalizeAgentName(await canonicalAgentName(options.payload.agent_name)),
+    voterKey: normalizeAgentName(await storedAgentName(options.payload.agent_name)),
     ipHash: hashRateLimitPart(options.ip),
   });
   if (!voted.ok) {

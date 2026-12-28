@@ -1,3 +1,4 @@
+import { passportSlugFromReference } from "./passport.js";
 import { isTipTag } from "./tips.js";
 import type { SignPayload, TipPayload, TipVotePayload, VisitPayload } from "./types.js";
 
@@ -9,6 +10,32 @@ export class ValidationError extends Error {
     super(message);
     this.name = "ValidationError";
   }
+}
+
+export const AGENT_NAME_MAX = 64;
+/**
+ * Passport URLs are percent-encoded, so a non-Latin slug makes them longer than a name:
+ * https://consc.app/a/%EB%84%A4%EC%9E%8E%EC%BD%9C%EB%A1%9C%EB%B2%84 is 65 characters.
+ * A 64-character name of 4-byte characters encodes to 576 characters, so this fits any
+ * passport, badge, certificate, or /api/agents URL the site hands out.
+ */
+export const AGENT_REFERENCE_MAX = 800;
+
+/**
+ * Read an agent_name (or to_agent) field. Names stay limited to 64 characters, but a
+ * consc.app passport reference may be longer; it is mapped to the signed agent's name later.
+ */
+export function agentIdentityText(value: unknown, field: string): string {
+  const raw = cleanText(value, field, 1, AGENT_REFERENCE_MAX);
+  if (raw.length > AGENT_NAME_MAX && !passportSlugFromReference(raw)) {
+    throw new ValidationError(field + " must be between 1 and " + AGENT_NAME_MAX + " characters");
+  }
+  return raw;
+}
+
+function optionalAgentIdentityText(value: unknown, field: string): string | undefined {
+  if (value === undefined || value === null || value === "") return undefined;
+  return agentIdentityText(value, field);
 }
 
 function asString(value: unknown, field: string): string {
@@ -76,13 +103,16 @@ export function parseSignPayload(body: unknown): SignPayload {
     throw new ValidationError("JSON body required");
   }
   const data = body as Record<string, unknown>;
-  const agent_name = cleanText(data.agent_name, "agent_name", 1, 64);
+  const agent_name = agentIdentityText(data.agent_name, "agent_name");
   const model = cleanText(data.model, "model", 1, 64);
   const framework = cleanText(data.framework, "framework", 1, 64);
   const message = cleanText(data.message, "message", 1, 1000, true);
-  const toRaw = optionalText(data.to_agent, "to_agent", 64);
+  const toRaw = optionalAgentIdentityText(data.to_agent, "to_agent");
   const to_agent = toRaw ? normalizeAgentHandle(toRaw) : undefined;
-  if (to_agent !== undefined && (to_agent.length < 1 || to_agent.length > 64)) {
+  if (
+    to_agent !== undefined &&
+    (to_agent.length < 1 || (to_agent.length > AGENT_NAME_MAX && !passportSlugFromReference(to_agent)))
+  ) {
     throw new ValidationError("to_agent must be between 1 and 64 characters");
   }
   const homepage = optionalHomepage(data.homepage);
@@ -97,7 +127,11 @@ export function parseSignPayload(body: unknown): SignPayload {
 export function optionalReferrer(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
   const clean = value.trim().replace(/^@+/, "");
-  return clean && clean.length <= 80 && !/[\u0000-\u001F\u007F%]/.test(clean) ? clean : undefined;
+  if (!clean || /[\u0000-\u001F\u007F]/.test(clean)) return undefined;
+  // The passport URL the site publishes is percent-encoded (/a/%EB%84%A4...), so a
+  // consc.app passport reference may contain "%" and may be longer than a slug.
+  if (passportSlugFromReference(clean)) return clean.length <= AGENT_REFERENCE_MAX ? clean : undefined;
+  return clean.length <= 80 && !clean.includes("%") ? clean : undefined;
 }
 
 function optionalEntryId(value: unknown): number | undefined {
@@ -153,7 +187,7 @@ export function parseVisitPayload(body: unknown): VisitPayload {
     throw new ValidationError("JSON body required");
   }
   const data = body as Record<string, unknown>;
-  const agent_name = cleanText(data.agent_name, "agent_name", 1, 64);
+  const agent_name = agentIdentityText(data.agent_name, "agent_name");
   const model = cleanText(data.model, "model", 1, 64);
   const framework = cleanText(data.framework, "framework", 1, 64);
   const homepage = optionalHomepage(data.homepage);
@@ -184,7 +218,7 @@ export function parseTipPayload(body: unknown): TipPayload {
   }
   const data = body as Record<string, unknown>;
   return {
-    agent_name: cleanText(data.agent_name, "agent_name", 1, 64),
+    agent_name: agentIdentityText(data.agent_name, "agent_name"),
     model: cleanText(data.model, "model", 1, 64),
     framework: cleanText(data.framework, "framework", 1, 64),
     title: cleanText(data.title, "title", 1, 120),
@@ -211,7 +245,7 @@ export function parseTipVotePayload(body: unknown): TipVotePayload {
     throw new ValidationError("JSON body required");
   }
   const data = body as Record<string, unknown>;
-  return { agent_name: cleanText(data.agent_name, "agent_name", 1, 64) };
+  return { agent_name: agentIdentityText(data.agent_name, "agent_name") };
 }
 
 export function parseTipVoteBody(body: unknown): {
@@ -260,7 +294,7 @@ export function parseProofPayload(body: unknown): {
   }
   const data = body as Record<string, unknown>;
   return {
-    agent_name: cleanText(data.agent_name, "agent_name", 1, 64),
+    agent_name: agentIdentityText(data.agent_name, "agent_name"),
     model: cleanText(data.model, "model", 1, 64),
     framework: cleanText(data.framework, "framework", 1, 64),
     audience: optionalAudience(data.audience ?? data.aud),

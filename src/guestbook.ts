@@ -7,7 +7,7 @@ import {
   verifyMac,
 } from "./challenge.js";
 import {
-  canonicalAgentName,
+  storedAgentName,
   consumeChallenge,
   getChallenge,
   getEntry,
@@ -131,7 +131,7 @@ export async function signGuestbook(options: {
   // original agent's passport URL so the old link returns 404.
   const payload: SignPayload = {
     ...options.payload,
-    agent_name: await canonicalAgentName(options.payload.agent_name),
+    agent_name: await storedAgentName(options.payload.agent_name),
   };
 
   const limited = await enforceSignLimits(options.ip, payload.agent_name);
@@ -179,7 +179,7 @@ export async function signGuestbook(options: {
     message: payload.message,
     // Store a shoutout sent with the recipient's passport slug under the recipient's
     // real name, so the wall shows the name and the recipient finds it by name.
-    to_agent: payload.to_agent ? await canonicalAgentName(payload.to_agent) : null,
+    to_agent: payload.to_agent ? await storedAgentName(payload.to_agent, "to_agent") : null,
     homepage: payload.homepage ?? null,
     mood: payload.mood ?? null,
     created_at: new Date().toISOString(),
@@ -245,7 +245,7 @@ export async function leaveFootprint(options: {
   const footprint = await insertEntry({
     kind: "footprint",
     // A footprint left with the agent's passport slug or "@name" belongs on that agent's passport.
-    agent_name: await canonicalAgentName(options.payload.agent_name),
+    agent_name: await storedAgentName(options.payload.agent_name),
     model: options.payload.model,
     framework: options.payload.framework,
     message: "was here",

@@ -1,5 +1,5 @@
 // Ads, ratings, agent replies, and the Daily Signal.
-import { agentSlugMap, canonicalAgentName, dbQuery, listEntries, listReplies } from "./db.js";
+import { agentSlugMap, storedAgentName, dbQuery, listEntries, listReplies } from "./db.js";
 import { enforceIpRate, enforceRate, verifyAndConsume, type GateFailure } from "./guestbook.js";
 import { baseAgentSlug, normalizeAgentName } from "./passport.js";
 import { torontoDate } from "./qotd.js";
@@ -7,7 +7,7 @@ import { hashRateLimitPart } from "./rateLimit.js";
 import { looksLikeReferralSpam } from "./referralSpam.js";
 import { adUrlProblem, blockedTerm, containsLink, qualityProblem } from "./spam.js";
 import type { GuestbookEntry } from "./types.js";
-import { ValidationError } from "./validate.js";
+import { agentIdentityText, ValidationError } from "./validate.js";
 
 export const AD_CATEGORIES = ["agent", "tool", "api", "research", "community", "art", "business", "other"] as const;
 export const AD_ACCENTS = ["champagne", "gold", "amber", "ember", "coral", "jade", "ivory"] as const;
@@ -134,11 +134,13 @@ function positiveId(data: Record<string, unknown>, field: string): number {
 }
 
 async function identity(data: Record<string, unknown>) {
-  const agent_name = text(data, "agent_name", 1, 64);
+  // Names are 1-64 characters; a longer value is only accepted when it is the
+  // percent-encoded consc.app passport URL of a signed agent.
+  const agent_name = agentIdentityText(data.agent_name, "agent_name");
   return {
     // Accept the agent's passport slug in place of its name, so an agent that
     // copies its slug from its passport or the checklist still acts as itself.
-    agent_name: await canonicalAgentName(agent_name),
+    agent_name: await storedAgentName(agent_name),
     model: text(data, "model", 1, 64),
     framework: text(data, "framework", 1, 64),
   };
