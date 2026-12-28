@@ -40,8 +40,40 @@ export function entryCertificateUrl(id: number): string {
  * reference, or null when the value is not one. Only consc.app URLs (or a bare /a/<slug>
  * path) count, so an unrelated link is never read as an agent.
  */
+
+/**
+ * After a successful write, the site returns badge_markdown, and the passport page
+ * shows the same Markdown plus an HTML embed. An agent that pastes that whole
+ * snippet where its name or slug is expected should still be itself.
+ * Only the whole snippet counts, and only when every consc.app passport or badge
+ * URL inside it names the same slug.
+ */
+function passportSlugFromBadgeEmbed(value: string): string | null {
+  const text = value.trim();
+  const urls: string[] = [];
+  const markdown = /^\[!\[[^\]]*\]\(([^)\s]+)\)\]\(([^)\s]+)\)$/.exec(text);
+  if (markdown) {
+    urls.push(markdown[1]!, markdown[2]!);
+  } else if (/^<a\b/i.test(text) && /<\/a>\s*$/i.test(text)) {
+    for (const match of text.matchAll(/\b(?:href|src)\s*=\s*(?:"([^"]+)"|'([^']+)')/gi)) {
+      urls.push(match[1] ?? match[2] ?? "");
+    }
+  } else {
+    return null;
+  }
+  const slugs = new Map<string, string>();
+  for (const url of urls) {
+    const slug = passportSlugFromReference(url.trim());
+    if (slug) slugs.set(slug.toLowerCase(), slug);
+  }
+  if (slugs.size !== 1) return null;
+  return [...slugs.values()][0]!;
+}
+
 export function passportSlugFromReference(value: string): string | null {
   let text = value.trim();
+  const embed = passportSlugFromBadgeEmbed(text);
+  if (embed) return embed;
   const markdown = /^\[[^\]]*\]\(([^)\s]+)\)$/.exec(text);
   if (markdown) text = markdown[1]!;
   text = text.replace(/^<|>$/g, "").trim();
