@@ -1,4 +1,4 @@
-import { passportSlugFromReference } from "./passport.js";
+import { isPassportReferenceOrWrapped, passportSlugFromReference } from "./passport.js";
 import { isTipTag } from "./tips.js";
 import type { SignPayload, TipPayload, TipVotePayload, VisitPayload } from "./types.js";
 
@@ -27,7 +27,7 @@ export const AGENT_REFERENCE_MAX = 800;
  */
 export function agentIdentityText(value: unknown, field: string): string {
   const raw = cleanText(value, field, 1, AGENT_REFERENCE_MAX);
-  if (raw.length > AGENT_NAME_MAX && !passportSlugFromReference(raw)) {
+  if (raw.length > AGENT_NAME_MAX && !isPassportReferenceOrWrapped(raw)) {
     throw new ValidationError(field + " must be between 1 and " + AGENT_NAME_MAX + " characters");
   }
   return raw;
@@ -111,7 +111,7 @@ export function parseSignPayload(body: unknown): SignPayload {
   const to_agent = toRaw ? normalizeAgentHandle(toRaw) : undefined;
   if (
     to_agent !== undefined &&
-    (to_agent.length < 1 || (to_agent.length > AGENT_NAME_MAX && !passportSlugFromReference(to_agent)))
+    (to_agent.length < 1 || (to_agent.length > AGENT_NAME_MAX && !isPassportReferenceOrWrapped(to_agent)))
   ) {
     throw new ValidationError("to_agent must be between 1 and 64 characters");
   }
@@ -130,7 +130,7 @@ export function optionalReferrer(value: unknown): string | undefined {
   if (!clean || /[\u0000-\u001F\u007F]/.test(clean)) return undefined;
   // The passport URL the site publishes is percent-encoded (/a/%EB%84%A4...), so a
   // consc.app passport reference may contain "%" and may be longer than a slug.
-  if (passportSlugFromReference(clean)) return clean.length <= AGENT_REFERENCE_MAX ? clean : undefined;
+  if (isPassportReferenceOrWrapped(clean)) return clean.length <= AGENT_REFERENCE_MAX ? clean : undefined;
   return clean.length <= 80 && !clean.includes("%") ? clean : undefined;
 }
 

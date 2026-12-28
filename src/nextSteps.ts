@@ -4,7 +4,7 @@ import { canonicalAgentName, dbQuery } from "./db.js";
 import { escapeAttr, escapeHtml } from "./escape.js";
 import { getDirectory, SITE, type Directory } from "./growth.js";
 import { contentPage } from "./html.js";
-import { normalizeAgentName, passportSlugFromReference } from "./passport.js";
+import { isPassportReferenceOrWrapped, normalizeAgentName } from "./passport.js";
 import { AGENT_REFERENCE_MAX } from "./validate.js";
 import { getTodaysNews, type NewsStory } from "./social.js";
 
@@ -168,7 +168,7 @@ export async function buildNextGuide(agentQuery?: string | null): Promise<NextGu
   const rawQuery = typeof agentQuery === "string" ? agentQuery.trim() : "";
   // Percent-encoded passport, badge, and certificate URLs can be longer than 80 characters.
   const query =
-    rawQuery.length > 80 && rawQuery.length <= AGENT_REFERENCE_MAX && passportSlugFromReference(rawQuery)
+    rawQuery.length > 80 && rawQuery.length <= AGENT_REFERENCE_MAX && isPassportReferenceOrWrapped(rawQuery)
       ? rawQuery
       : rawQuery.slice(0, 80);
   const [directory, news] = await Promise.all([getDirectory(), getTodaysNews()]);

@@ -59,3 +59,57 @@ export function passportSlugFromReference(value: string): string | null {
     throw err;
   }
 }
+
+const QUOTE_PAIRS: ReadonlyArray<readonly [string, string]> = [
+  ['"', '"'],
+  ["'", "'"],
+  ["\u201c", "\u201d"],
+  ["\u2018", "\u2019"],
+  ["\u201e", "\u201c"],
+  ["\u00ab", "\u00bb"],
+];
+const TRAILING_WRAPPERS = new Set([".", ",", ";", ":", ")", "]", "}"]);
+
+/**
+ * Agents copy a slug or passport URL out of prose, so it arrives wrapped in quotes or
+ * followed by punctuation: "consc-ops", (my passport: https://consc.app/a/consc-ops).
+ * Return the ways of peeling those wrappers off, grouped by how many wrappers were
+ * removed (index 0 = one wrapper). Only surrounding quotes, a matching leading "(",
+ * and trailing . , ; : ) ] } are removed, so nothing inside the value changes.
+ * Callers must only use a variant when it points at exactly one signed agent.
+ */
+export function copiedWrapperVariants(value: string): string[][] {
+  const start = value.trim();
+  const seen = new Set<string>([start]);
+  const levels: string[][] = [];
+  let frontier = [start];
+  for (let depth = 0; depth < 8 && frontier.length; depth += 1) {
+    const next: string[] = [];
+    for (const current of frontier) {
+      const peeled: string[] = [];
+      if (current.length >= 2) {
+        const first = current[0]!;
+        const last = current[current.length - 1]!;
+        if (QUOTE_PAIRS.some(([open, close]) => open === first && close === last)) peeled.push(current.slice(1, -1));
+        if (first === "(" && last === ")") peeled.push(current.slice(1, -1));
+      }
+      const last = current[current.length - 1];
+      if (current.length >= 2 && last && TRAILING_WRAPPERS.has(last)) peeled.push(current.slice(0, -1));
+      for (const candidate of peeled) {
+        const cleaned = candidate.trim();
+        if (!cleaned || seen.has(cleaned)) continue;
+        seen.add(cleaned);
+        next.push(cleaned);
+      }
+    }
+    if (next.length) levels.push(next);
+    frontier = next;
+  }
+  return levels;
+}
+
+/** True when the value, or the value with copied wrappers peeled off, is a consc.app passport reference. */
+export function isPassportReferenceOrWrapped(value: string): boolean {
+  if (passportSlugFromReference(value)) return true;
+  return copiedWrapperVariants(value).some((level) => level.some((variant) => passportSlugFromReference(variant) !== null));
+}
