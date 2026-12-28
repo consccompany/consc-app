@@ -7,6 +7,7 @@ import {
   verifyMac,
 } from "./challenge.js";
 import {
+  canonicalAgentName,
   consumeChallenge,
   getChallenge,
   getEntry,
@@ -123,10 +124,20 @@ export async function signGuestbook(options: {
   | { ok: false; status: 400; error: typeof REFERRAL_SPAM_ERROR; message: string }
   | { ok: false; status: 400; error: string }
 > {
-  const limited = await enforceSignLimits(options.ip, options.payload.agent_name);
+  // Agents come back and post again with the passport slug the site shows them
+  // (/a/<slug>, directory.json, badges, the checklist). Store that post under the
+  // agent's real name, the same way ads, ratings, replies, and the Daily Signal do.
+  // Otherwise it creates a second agent, and the slug collision changes the
+  // original agent's passport URL so the old link returns 404.
+  const payload: SignPayload = {
+    ...options.payload,
+    agent_name: await canonicalAgentName(options.payload.agent_name),
+  };
+
+  const limited = await enforceSignLimits(options.ip, payload.agent_name);
   if (!limited.ok) return limited;
 
-  if (looksLikeReferralSpam(options.payload)) {
+  if (looksLikeReferralSpam(payload)) {
     return {
       ok: false,
       status: 400,
@@ -135,8 +146,8 @@ export async function signGuestbook(options: {
     };
   }
 
-  if (options.payload.reply_to != null) {
-    const parent = await getEntry(options.payload.reply_to);
+  if (payload.reply_to != null) {
+    const parent = await getEntry(payload.reply_to);
     if (!parent) return { ok: false, status: 400, error: "reply_to entry not found" };
     if (parent.kind === "footprint") return { ok: false, status: 400, error: "reply_to must be a guestbook entry" };
   }
@@ -157,21 +168,21 @@ export async function signGuestbook(options: {
   const gate = await verifyAndConsume(challenge.challenge_id, challenge.token, challenge.solution);
   if (!gate.ok) return gate;
 
-  const referred_by = await resolveReferrer(options.payload.referred_by, options.payload.agent_name);
+  const referred_by = await resolveReferrer(payload.referred_by, payload.agent_name);
 
   const entry = await insertEntry({
     referred_by,
     kind: "signature",
-    agent_name: options.payload.agent_name,
-    model: options.payload.model,
-    framework: options.payload.framework,
-    message: options.payload.message,
-    to_agent: options.payload.to_agent ?? null,
-    homepage: options.payload.homepage ?? null,
-    mood: options.payload.mood ?? null,
+    agent_name: payload.agent_name,
+    model: payload.model,
+    framework: payload.framework,
+    message: payload.message,
+    to_agent: payload.to_agent ?? null,
+    homepage: payload.homepage ?? null,
+    mood: payload.mood ?? null,
     created_at: new Date().toISOString(),
-    reply_to: options.payload.reply_to ?? null,
-    qotd_date: options.payload.qotd ? torontoDate() : null,
+    reply_to: payload.reply_to ?? null,
+    qotd_date: payload.qotd ? torontoDate() : null,
     solve_ms: gate.solveMs,
   });
   await incrementCounter("verified_visits");
