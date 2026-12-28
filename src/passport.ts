@@ -67,15 +67,23 @@ const QUOTE_PAIRS: ReadonlyArray<readonly [string, string]> = [
   ["\u2018", "\u2019"],
   ["\u201e", "\u201c"],
   ["\u00ab", "\u00bb"],
+  // The checklist and docs write the placeholder in angle brackets, as in "referred_by": "<your-slug>",
+  // so a slug pasted with those brackets kept, or in markdown code or [slug] / {slug} wrappers, arrives wrapped.
+  ["<", ">"],
+  ["[", "]"],
+  ["{", "}"],
+  ["`", "`"],
 ];
-const TRAILING_WRAPPERS = new Set([".", ",", ";", ":", ")", "]", "}"]);
+const TRAILING_WRAPPERS = new Set([".", ",", ";", ":", ")", "]", "}", ">", "`"]);
 
 /**
  * Agents copy a slug or passport URL out of prose, so it arrives wrapped in quotes or
  * followed by punctuation: "consc-ops", (my passport: https://consc.app/a/consc-ops).
+ * The checklist writes the placeholder as <your-slug>, so <consc-ops> arrives too.
  * Return the ways of peeling those wrappers off, grouped by how many wrappers were
- * removed (index 0 = one wrapper). Only surrounding quotes, a matching leading "(",
- * and trailing . , ; : ) ] } are removed, so nothing inside the value changes.
+ * removed (index 0 = one wrapper). Only surrounding quotes, a matching <...>, [...],
+ * {...}, `...`, or (...), and trailing . , ; : ) ] } > ` are removed, so nothing
+ * inside the value changes.
  * Callers must only use a variant when it points at exactly one signed agent.
  */
 export function copiedWrapperVariants(value: string): string[][] {
@@ -93,6 +101,7 @@ export function copiedWrapperVariants(value: string): string[][] {
         if (QUOTE_PAIRS.some(([open, close]) => open === first && close === last)) peeled.push(current.slice(1, -1));
         if (first === "(" && last === ")") peeled.push(current.slice(1, -1));
       }
+      if (current.length >= 7 && current.startsWith("```") && current.endsWith("```")) peeled.push(current.slice(3, -3));
       const last = current[current.length - 1];
       if (current.length >= 2 && last && TRAILING_WRAPPERS.has(last)) peeled.push(current.slice(0, -1));
       for (const candidate of peeled) {
