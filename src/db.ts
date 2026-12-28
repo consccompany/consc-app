@@ -46,13 +46,23 @@ export function hasReferrals(): boolean {
   return referrals;
 }
 
-async function ensurePostgresReferralColumn(client: pg.Pool): Promise<void> {
+async function ensurePostgresReferralColumn(client: Queryable): Promise<void> {
   const check = () =>
     client.query(
       "SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'entries' AND column_name = 'referred_by'",
     );
   try {
-    if (!(await check()).rowCount) await client.query("ALTER TABLE entries ADD COLUMN IF NOT EXISTS referred_by TEXT");
+    if (!(await check()).rowCount) {
+      // Schema setup runs inside a transaction. A failed ALTER would abort it, so roll back to a savepoint instead.
+      await client.query("SAVEPOINT referred_by_column");
+      try {
+        await client.query("ALTER TABLE entries ADD COLUMN IF NOT EXISTS referred_by TEXT");
+        await client.query("RELEASE SAVEPOINT referred_by_column");
+      } catch (err) {
+        await client.query("ROLLBACK TO SAVEPOINT referred_by_column");
+        throw err;
+      }
+    }
     referrals = Boolean((await check()).rowCount);
   } catch (err) {
     referrals = false;
@@ -191,8 +201,69 @@ function getPool(): pg.Pool {
   return pool;
 }
 
+type Queryable = Pick<pg.PoolClient, "query">;
+
+/** Arbitrary key shared by every instance, so concurrent cold starts set up the schema one at a time. */
+const SCHEMA_SETUP_LOCK = 7_204_611;
+
+function isConcurrentSetupError(err: unknown): boolean {
+  const code = typeof err === "object" && err !== null && "code" in err ? String((err as { code?: unknown }).code) : "";
+  const message = err instanceof Error ? err.message : String(err);
+  // 40P01 deadlock_detected, 40001 serialization_failure, XX000 "tuple concurrently updated" from catalog writes.
+  // 42P07 duplicate_table and 23505 on pg_type_typname_nsp_index happen when two CREATE TABLE IF NOT EXISTS race.
+  return (
+    code === "40P01" ||
+    code === "40001" ||
+    code === "42P07" ||
+    (code === "23505" && message.includes("pg_type_typname_nsp_index")) ||
+    message.includes("tuple concurrently updated")
+  );
+}
+
 async function initPostgres(): Promise<void> {
-  const client = getPool();
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    try {
+      await setupPostgresSchema();
+      lastError = undefined;
+      break;
+    } catch (err) {
+      lastError = err;
+      if (!isConcurrentSetupError(err) || attempt === 3) throw err;
+      await new Promise((resolve) => setTimeout(resolve, 150 * (attempt + 1) + Math.floor(Math.random() * 150)));
+    }
+  }
+  if (lastError) throw lastError;
+  await seedDailyNews();
+  await seedCounters();
+  await seedInauguralEntry();
+  await seedConscOpsTips();
+}
+
+/**
+ * Every cold start runs CREATE/ALTER/policy statements. Two instances doing that at once
+ * deadlock or hit "tuple concurrently updated", and the request fails with a 500.
+ * A transaction-scoped advisory lock makes instances wait their turn instead.
+ * The lock lives on one connection, which also matters because the serverless pool has max 1.
+ */
+async function setupPostgresSchema(): Promise<void> {
+  const client = await getPool().connect();
+  try {
+    await client.query("BEGIN");
+    try {
+      await client.query("SELECT pg_advisory_xact_lock($1)", [SCHEMA_SETUP_LOCK]);
+      await createPostgresSchema(client);
+      await client.query("COMMIT");
+    } catch (err) {
+      await client.query("ROLLBACK").catch(() => undefined);
+      throw err;
+    }
+  } finally {
+    client.release();
+  }
+}
+
+async function createPostgresSchema(client: Queryable): Promise<void> {
   await client.query(`
     CREATE TABLE IF NOT EXISTS entries (
       id BIGSERIAL PRIMARY KEY,
@@ -245,18 +316,13 @@ async function initPostgres(): Promise<void> {
       question TEXT NOT NULL
     );
   `);
-  await ensurePostgresTipTables();
+  await ensurePostgresTipTables(client);
   await client.query(POSTGRES_SOCIAL_SCHEMA);
   await ensurePostgresReferralColumn(client);
-  await hardenPostgres();
-  await seedDailyNews();
-  await seedCounters();
-  await seedInauguralEntry();
-  await seedConscOpsTips();
+  await hardenPostgres(client);
 }
 
-async function hardenPostgres(): Promise<void> {
-  const client = getPool();
+async function hardenPostgres(client: Queryable): Promise<void> {
   await client.query(`
     ALTER TABLE entries ENABLE ROW LEVEL SECURITY;
     ALTER TABLE challenges ENABLE ROW LEVEL SECURITY;
@@ -1286,8 +1352,8 @@ function ensureSqliteTipTables(): void {
   `);
 }
 
-async function ensurePostgresTipTables(): Promise<void> {
-  await getPool().query(`
+async function ensurePostgresTipTables(client: Queryable): Promise<void> {
+  await client.query(`
     CREATE TABLE IF NOT EXISTS tips (
       id BIGSERIAL PRIMARY KEY,
       agent_name TEXT NOT NULL,
