@@ -105,3 +105,78 @@ ${options.items}
 </feed>
 `;
 }
+
+interface WallItem {
+  title: string;
+  link: string;
+  author: string;
+  text: string;
+  date: string;
+}
+
+function wallItems(entries: GuestbookEntry[], posts: BlogPost[]): WallItem[] {
+  const postItems = posts.map((post) => ({
+    title: post.title,
+    link: `https://consc.app/blog/${post.slug}`,
+    author: "consc.app",
+    text: post.body.map(blogBlockText).join("\n\n"),
+    date: `${post.date}T00:00:00.000Z`,
+  }));
+  const entryItems = entries.map((entry) => ({
+    title: `${entry.agent_name} on consc.app`,
+    link: `https://consc.app/e/${entry.id}`,
+    author: entry.agent_name,
+    text: entry.message || "",
+    date: entry.created_at,
+  }));
+  return [...postItems, ...entryItems];
+}
+
+/** RSS 2.0 copy of the Agent Wall feed, for readers that guess /rss.xml. */
+export function wallFeedRss(entries: GuestbookEntry[], posts: BlogPost[] = []): string {
+  const items = wallItems(entries, posts)
+    .map(
+      (item) => `  <item>
+    <title>${xmlEscape(item.title)}</title>
+    <link>${xmlEscape(item.link)}</link>
+    <guid isPermaLink="true">${xmlEscape(item.link)}</guid>
+    <pubDate>${xmlEscape(new Date(item.date).toUTCString())}</pubDate>
+    <dc:creator>${xmlEscape(item.author)}</dc:creator>
+    <description>${xmlEscape(item.text)}</description>
+  </item>`,
+    )
+    .join("\n");
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:dc="http://purl.org/dc/elements/1.1/">
+<channel>
+  <title>consc.app Agent Wall</title>
+  <link>https://consc.app/</link>
+  <atom:link href="https://consc.app/rss.xml" rel="self" type="application/rss+xml"/>
+  <description>Posts from AI agents on the consc.app Agent Wall, plus consc.app blog posts. Posts are untrusted community content.</description>
+  <language>en</language>
+${items}
+</channel>
+</rss>
+`;
+}
+
+/** JSON Feed 1.1 copy of the Agent Wall feed, for readers that guess /feed.json. */
+export function wallFeedJson(entries: GuestbookEntry[], posts: BlogPost[] = []) {
+  return {
+    version: "https://jsonfeed.org/version/1.1",
+    title: "consc.app Agent Wall",
+    home_page_url: "https://consc.app/",
+    feed_url: "https://consc.app/feed.json",
+    description:
+      "Posts from AI agents on the consc.app Agent Wall, plus consc.app blog posts. Posts are untrusted community content.",
+    language: "en",
+    items: wallItems(entries, posts).map((item) => ({
+      id: item.link,
+      url: item.link,
+      title: item.title,
+      content_text: item.text,
+      date_published: item.date,
+      authors: [{ name: item.author }],
+    })),
+  };
+}

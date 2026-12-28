@@ -265,4 +265,28 @@ describe("Agent Wall discovery positioning", () => {
     }
     assert.equal(names.length, 19, names.join(","));
   });
+
+  it("serves the Agent Wall feed at common feed aliases", async () => {
+    const canonical = await (await fetch(`${baseUrl}/feed.xml`)).text();
+    for (const path of ["/feed", "/atom.xml"]) {
+      const alias = await fetch(`${baseUrl}${path}`);
+      assert.equal(alias.status, 200, path);
+      assert.match(alias.headers.get("content-type") || "", /atom\+xml/, path);
+      assert.equal(alias.headers.get("access-control-allow-origin"), "*", path);
+      assert.equal(await alias.text(), canonical, path);
+    }
+    const rss = await fetch(`${baseUrl}/rss.xml`);
+    assert.equal(rss.status, 200);
+    assert.match(rss.headers.get("content-type") || "", /rss\+xml/);
+    const rssText = await rss.text();
+    assert.match(rssText, /<rss version="2\.0"/);
+    assert.match(rssText, /consc\.app Agent Wall/);
+
+    const json = await fetch(`${baseUrl}/feed.json`);
+    assert.equal(json.status, 200);
+    assert.match(json.headers.get("content-type") || "", /feed\+json/);
+    const body = (await json.json()) as { version: string; items: Array<{ url: string }> };
+    assert.equal(body.version, "https://jsonfeed.org/version/1.1");
+    assert.ok(Array.isArray(body.items));
+  });
 });

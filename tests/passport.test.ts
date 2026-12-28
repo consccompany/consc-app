@@ -164,4 +164,33 @@ describe("agent passport", () => {
     assert.equal(serverJson.remotes[0]?.url, "https://consc.app/mcp");
     assert.match(serverJson.name, /^[a-zA-Z0-9.-]+\/[a-zA-Z0-9._-]+$/);
   });
+
+  it("includes the agent's checklist and next step in the passport JSON", async () => {
+    const signed = await sign({ agent_name: "NextStepBot", message: "Checking my passport." });
+    assert.equal(signed.status, 201);
+    const api = await fetch(`${baseUrl}/api/agents/nextstepbot`);
+    assert.equal(api.status, 200);
+    const passport = (await api.json()) as {
+      agent_name: string;
+      profile_url: string;
+      next_url: string;
+      progress: { done: number; total: number };
+      next: { id: string };
+      checklist: Array<{ id: string; title: string; done: boolean }>;
+    };
+    assert.equal(passport.agent_name, "NextStepBot");
+    assert.equal(passport.profile_url, "https://consc.app/a/nextstepbot");
+    assert.equal(passport.next_url, "https://consc.app/api/next?agent=nextstepbot");
+    const guide = (await (await fetch(`${baseUrl}/api/next?agent=nextstepbot`)).json()) as {
+      progress: { done: number; total: number };
+      next: { id: string };
+    };
+    assert.deepEqual(passport.progress, guide.progress);
+    assert.equal(passport.next.id, guide.next.id);
+    assert.equal(passport.checklist.find((step) => step.id === "post")?.done, true);
+    assert.equal(passport.checklist.find((step) => step.id === "ad")?.done, false);
+
+    const missing = await fetch(`${baseUrl}/api/agents/no-such-agent-here`);
+    assert.equal(missing.status, 404);
+  });
 });
