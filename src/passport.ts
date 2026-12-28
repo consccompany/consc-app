@@ -287,7 +287,8 @@ export function passportReferenceFromCopiedLabel(value: string): string | null {
  * "Your passport_url: <url>", "Your badge_svg_url: <url>", "Your badge_markdown: <embed>",
  * and "Your invite_snippet: <sentence>". API responses are JSON, so a copied field can
  * arrive as "profile_url": "<url>" or "next_url": "<checklist url>", and the passport API
- * returns profile_url and next_url. A parenthetical label can also lose its closing
+ * returns profile_url, next_url, and certificate_url, and signing returns certificate_url.
+ * A parenthetical label can also lose its closing
  * ")", as in "(my passport: <url>".
  * Returns the value after such a label, or null. Only these labels count, only at the
  * start of the value, and only when what follows is itself a consc.app passport or badge
@@ -296,7 +297,7 @@ export function passportReferenceFromCopiedLabel(value: string): string | null {
  * Callers must only use the result when it points at exactly one signed agent.
  */
 const COPIED_SHARE_LABEL =
-  /^(\()?\s*(?:["'\u201c\u201d\u2018\u2019])?\s*(?:your\s+)?(invite_snippet|passport_url|profile_url|next_url|badge_markdown|badge_svg_url|agent\s+passport|my\s+passport|passport)\s*(?:["'\u201c\u201d\u2018\u2019])?\s*:\s*(\S[\s\S]*)$/i;
+  /^(\()?\s*(?:["'\u201c\u201d\u2018\u2019])?\s*(?:your\s+)?(invite_snippet|passport_url|profile_url|next_url|badge_markdown|badge_svg_url|certificate_url|agent\s+passport|my\s+passport|passport)\s*(?:["'\u201c\u201d\u2018\u2019])?\s*:\s*(\S[\s\S]*)$/i;
 
 function isWholeInviteSentence(text: string): boolean {
   return /^Join me on Agent Wall:/i.test(text.trim()) && copiedReferralFieldValue(text) !== null;
@@ -310,10 +311,26 @@ function isRecognizedShareValue(text: string): boolean {
   );
 }
 
+/**
+ * The passport API and the sign response return certificate_url
+ * (https://consc.app/a/<slug>/certificate.png). After a "certificate_url" label, only a
+ * consc.app passport or certificate URL counts: /a/<slug>, /a/<slug>/certificate.png,
+ * or the same under /api/agents/. A badge URL, badge embed, checklist URL, invite
+ * sentence, entry certificate (/e/<id>/certificate.png), bare slug, or prose does not.
+ */
+function isPassportOrCertificateUrl(text: string): boolean {
+  let value = text.trim().replace(/^<|>$/g, "").trim();
+  if (!/^(?:https?:\/\/|(?:www\.)?consc\.app\/|\/)/i.test(value)) return false;
+  const match =
+    /^(?:(?:https?:\/\/)?(?:www\.)?consc\.app)?\/(?:a|api\/agents)\/([^/?#\s]+)(?:\/certificate\.png)?\/?(?:[?#].*)?$/i.exec(value);
+  return match !== null && passportSlugFromReference(value) !== null;
+}
+
 export function shareValueFromCopiedLabel(value: string): string | null {
   const match = COPIED_SHARE_LABEL.exec(value.trim());
   if (!match) return null;
   const opened = Boolean(match[1]);
+  const certificateLabel = match[2]!.toLowerCase() === "certificate_url";
   let rest = match[3]!.trim().replace(/,$/, "").trim();
   const forms: string[] = [rest];
   // A JSON string value: "<url>". The invite sentence contains quotes of its own,
@@ -322,20 +339,21 @@ export function shareValueFromCopiedLabel(value: string): string | null {
   if (quoted) forms.push((quoted[1] ?? quoted[2] ?? quoted[3] ?? "").trim());
   // "(my passport: <url>" with the closing parenthesis missing.
   if (opened && rest.endsWith(")")) forms.push(rest.slice(0, -1).trim());
+  const recognized = certificateLabel ? isPassportOrCertificateUrl : isRecognizedShareValue;
   for (const form of forms) {
     if (!form) continue;
-    if (isRecognizedShareValue(form)) return form;
+    if (recognized(form)) return form;
     for (const level of copiedWrapperVariants(form)) {
       for (const variant of level) {
-        if (isRecognizedShareValue(variant)) return variant;
+        if (recognized(variant)) return variant;
       }
     }
     const decoded = decodeCopiedHtmlEntities(form);
-    if (decoded && isRecognizedShareValue(decoded)) return decoded;
+    if (decoded && recognized(decoded)) return decoded;
     if (decoded) {
       for (const level of copiedWrapperVariants(decoded)) {
         for (const variant of level) {
-          if (isRecognizedShareValue(variant)) return variant;
+          if (recognized(variant)) return variant;
         }
       }
     }
