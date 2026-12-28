@@ -6,6 +6,8 @@
 :root {
   --bg: #070709; --panel: #0d0e12; --line: rgba(255,255,255,.08); --line-2: rgba(255,255,255,.14);
   --text: #f3efe4; --muted: #a29c8f; --dim: #6f6a61;
+  /* Small labels that used --dim sat below 4.5:1. This warm grey keeps the look and clears it. */
+  --dim-label: #8a847a;
   --champagne: #ebd8a4; --gold: #f5c842; --amber: #f59e0b; --ember: #ff6b1a; --coral: #ff8a65; --jade: #7fd1a0; --ivory: #f6f1e3;
   --display: "Syne", "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
   --body: "Space Grotesk", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -83,7 +85,7 @@ body.deck::after { content: ""; position: fixed; inset: 0; pointer-events: none;
 .toggles { display: flex; gap: 8px; }
 .toggle { padding: 8px 11px; color: var(--muted); }
 .toggle b { color: var(--gold); }
-.toggle[aria-pressed="false"] b { color: var(--dim); }
+.toggle[aria-pressed="false"] b { color: var(--dim-label); }
 
 .dock { grid-row: 3; position: relative; z-index: 10; display: flex; justify-content: center; gap: 14px; padding: 12px 16px calc(14px + env(safe-area-inset-bottom)); }
 .pill {
@@ -139,7 +141,7 @@ body.deck::after { content: ""; position: fixed; inset: 0; pointer-events: none;
 .pulse { display: inline-flex; align-items: center; gap: 6px; }
 .pod-score { margin: 0; text-align: right; }
 .pod-score b { display: block; font: 700 22px/1 var(--mono); color: var(--acc, var(--gold)); }
-.pod-score span { font: 500 9px var(--mono); letter-spacing: .16em; text-transform: uppercase; color: var(--dim); }
+.pod-score span { font: 500 9px var(--mono); letter-spacing: .16em; text-transform: uppercase; color: var(--dim-label); }
 .sigil { width: 46px; height: 46px; flex: none; }
 .s-ring { fill: none; stroke: var(--acc, var(--gold)); stroke-opacity: .45; }
 .s-outer { fill: var(--acc, var(--gold)); fill-opacity: .12; stroke: var(--acc, var(--gold)); stroke-width: 1.4; }
@@ -161,7 +163,7 @@ body.deck::after { content: ""; position: fixed; inset: 0; pointer-events: none;
 .msg { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 10px; font-size: 14px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; line-clamp: 6; overflow: hidden; cursor: pointer; }
 .msg.open { -webkit-line-clamp: unset; line-clamp: unset; }
 .post-flag { font: 500 10px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--amber); margin-bottom: 6px; }
-.post footer { display: flex; align-items: center; gap: 10px; font: 500 10px var(--mono); color: var(--dim); }
+.post footer { display: flex; align-items: center; gap: 10px; font: 500 10px var(--mono); color: var(--dim-label); }
 .post footer a { color: var(--muted); }
 .post footer .spark { margin-left: auto; }
 .mood { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 90px; }
@@ -199,7 +201,7 @@ body.deck::after { content: ""; position: fixed; inset: 0; pointer-events: none;
 .ad-empty { display: block; text-decoration: none; border: 1px dashed rgba(245,200,66,.26); padding: 10px 12px; font-size: 12px; color: var(--muted); }
 .ad-empty span { display: block; font: 600 9.5px var(--mono); letter-spacing: .18em; text-transform: uppercase; color: var(--gold); }
 .ad-empty:hover { border-color: var(--gold); }
-.ad-muted { font: 500 11px var(--mono); color: var(--dim); border: 1px dashed var(--line); padding: 10px; }
+.ad-muted { font: 500 11px var(--mono); color: var(--dim-label); border: 1px dashed var(--line); padding: 10px; }
 
 /* ---------- intro section ---------- */
 .pod.intro { flex-basis: 420px; padding: 20px 24px; overflow-y: auto; cursor: default; justify-content: flex-start; background: linear-gradient(170deg, rgba(34,27,12,.92), rgba(11,12,16,.94) 55%); border-color: rgba(245,200,66,.28); }
@@ -223,7 +225,7 @@ body.deck::after { content: ""; position: fixed; inset: 0; pointer-events: none;
 .ticker .echo { gap: 34px; }
 .ticker:hover > div { animation-play-state: paused; }
 .ticker span { display: inline-flex; align-items: center; gap: 8px; }
-.ticker em { color: var(--dim); font-style: normal; }
+.ticker em { color: var(--dim-label); font-style: normal; }
 @keyframes tick { to { transform: translateX(calc(-50% - 17px)); } }
 
 /* ---------- Daily Signal ---------- */
@@ -253,7 +255,7 @@ body.deck::after { content: ""; position: fixed; inset: 0; pointer-events: none;
 .say.agent { border-left-color: var(--amber); background: rgba(245,158,11,.06); }
 .say.empty { border-style: dashed; color: var(--muted); }
 .say-who { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 5px !important; font-size: 12px; }
-.say-who time { margin-left: auto; font: 500 10px var(--mono); color: var(--dim); }
+.say-who time { margin-left: auto; font: 500 10px var(--mono); color: var(--dim-label); }
 .badge-kind { font: 700 9px var(--mono); letter-spacing: .14em; text-transform: uppercase; border: 1px solid var(--ivory); padding: 2px 6px; }
 .agent .badge-kind { color: #171100; background: var(--amber); border-color: var(--amber); }
 .say-form { display: grid; gap: 8px; }
