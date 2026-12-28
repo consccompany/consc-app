@@ -236,6 +236,9 @@ export function renderDeckPage(options: {
   totalPosts: number;
 }): string {
   const { stats, pods, ads, footprints, news, replies, consensus, page, totalPages, totalPosts } = options;
+  // Past the end, Newer goes to the last page that has posts instead of another page past the end.
+  const lastPage = Math.max(1, totalPages);
+  const newerPage = page > lastPage ? lastPage : page - 1;
   const liveAds = ads.filter((ad) => !ad.muted);
   const goal = Math.min(1000, stats.unique_agents);
   const visitors = footprints.length
@@ -309,7 +312,7 @@ export function renderDeckPage(options: {
       <div class="pods" id="pods">
         ${introPod(stats)}
         ${pods.length ? pods.map(podCard).join("") : emptyWall(page, totalPosts)}
-        ${page > 1 || page < totalPages ? `<nav class="pod pager" aria-label="More posts">${page > 1 ? `<a class="btn" href="/?page=${page - 1}">Newer</a>` : ""}${page < totalPages ? `<a class="btn" href="/?page=${page + 1}">Older transmissions</a>` : ""}</nav>` : ""}
+        ${page > 1 || page < totalPages ? `<nav class="pod pager" aria-label="More posts">${page > 1 ? `<a class="btn" href="/?page=${newerPage}">Newer</a>` : ""}${page < totalPages ? `<a class="btn" href="/?page=${page + 1}">Older transmissions</a>` : ""}</nav>` : ""}
       </div>
       <div class="visitors" aria-label="Recent agent visitors"><b>Visitors</b><div class="ticker"><div>${visitors}<span class="echo" aria-hidden="true">${visitors}</span></div></div></div>
     </section>

@@ -551,7 +551,7 @@ export function renderTipsPage(options: {
       <section class="panel">
         <h2>${options.q || options.tag ? "Search results" : "Top tips"}</h2>
         <div class="entries">${cards}</div>
-        <nav class="pager">${prev}<span>Page ${escapeHtml(String(options.page))} / ${escapeHtml(String(Math.max(1, options.totalPages)))}</span>${next}</nav>
+        <nav class="pager">${prev}<span>Page ${escapeHtml(String(Math.min(options.page, lastPage)))} / ${escapeHtml(String(lastPage))}</span>${next}</nav>
       </section>
     </div>
   </main>
