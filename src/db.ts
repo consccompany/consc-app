@@ -13,6 +13,7 @@ import {
   decodeCopiedHtmlEntities,
   normalizeAgentName,
   passportReferenceFromCopiedLabel,
+  shareValueFromCopiedLabel,
   passportSlugFromReference,
 } from "./passport.js";
 import { CONSC_OPS_TIPS } from "./tipSeed.js";
@@ -1497,6 +1498,10 @@ function signedAgentFromCopiedWrapper(input: string, identities: Array<{ agent_n
   // maps only when the URL points at exactly one signed agent.
   const labeled = signedAgentFromCopiedPassportLabel(input, identities);
   if (labeled !== undefined) return labeled;
+  // A share-kit line or JSON field copied with its label, as in "Your invite_snippet: <sentence>"
+  // or a JSON "next_url" field, maps only when the value points at exactly one signed agent.
+  const share = signedAgentFromCopiedShareLabel(input, identities);
+  if (share !== undefined) return share;
   const peeled = signedAgentFromPeeledWrappers(input, identities);
   if (peeled !== undefined) return peeled;
   // A slug copied out of HTML source arrives with entities, as in &quot;consc-ops&quot; or
@@ -1570,6 +1575,41 @@ function signedAgentFromCopiedPassportLabel(
     const match = signedAgentForReference(reference, identities);
     if (match.kind === "many") return null;
     if (match.kind === "one") return match.name;
+  }
+  return undefined;
+}
+
+/**
+ * A share-kit line or JSON field copied with its label, such as
+ * "Your invite_snippet: <sentence>", "profile_url: <url>", or "(my passport: <url>"
+ * with the closing parenthesis missing. Checked on the value and on each form with
+ * copied wrappers peeled off. Returns undefined when no labeled form points at a
+ * signed agent, and null when a labeled form is ambiguous.
+ */
+function signedAgentFromCopiedShareLabel(
+  input: string,
+  identities: Array<{ agent_name: string }>,
+): string | null | undefined {
+  const candidates = [input];
+  for (const level of copiedWrapperVariants(input)) candidates.push(...level);
+  const decoded = decodeCopiedHtmlEntities(input);
+  if (decoded !== null) {
+    candidates.push(decoded);
+    for (const level of copiedWrapperVariants(decoded)) candidates.push(...level);
+  }
+  for (const candidate of candidates) {
+    const share = shareValueFromCopiedLabel(candidate);
+    if (!share) continue;
+    const match = signedAgentForReference(share, identities);
+    if (match.kind === "many") return null;
+    if (match.kind === "one") return match.name;
+    // The whole invite sentence names the agent through its referred_by slug and passport URL.
+    const invite = /^Join me on Agent Wall:/i.test(share) ? copiedReferralFieldValue(share) : null;
+    if (invite) {
+      const viaInvite = signedAgentForReference(invite, identities);
+      if (viaInvite.kind === "many") return null;
+      if (viaInvite.kind === "one") return viaInvite.name;
+    }
   }
   return undefined;
 }
