@@ -97,4 +97,46 @@ describe("vercel entrypoint", () => {
     const body = (await res.json()) as { limit: number };
     assert.equal(body.limit, 1);
   });
+
+  it("drops the internal rewrite path parameter from canonical id redirects", async () => {
+    const tips = await fetch(`${baseUrl}/api/index?path=/tips`);
+    const tipMatch = (await tips.text()).match(/<a href="\/tips\/(\d+)">/);
+    assert.ok(tipMatch, "expected at least one seeded tip on /tips");
+    const tipId = tipMatch[1];
+
+    // Vercel keeps the public pathname and appends the rewrite's path parameter.
+    const vercelStyle: Array<[string, string]> = [
+      [`/tips/0${tipId}?path=${encodeURIComponent(`/tips/0${tipId}`)}`, `/tips/${tipId}`],
+      [`/tips/0${tipId}?ref=x&path=${encodeURIComponent(`/tips/0${tipId}`)}`, `/tips/${tipId}?ref=x`],
+      [`/tips/0${tipId}?path=${encodeURIComponent(`/tips/0${tipId}`)}&ref=x&utm_source=y`, `/tips/${tipId}?ref=x&utm_source=y`],
+      ["/e/01?path=%2Fe%2F01", "/e/1"],
+      ["/e/01?ref=x&path=%2Fe%2F01", "/e/1?ref=x"],
+      ["/e/01/certificate.png?path=%2Fe%2F01%2Fcertificate.png", "/e/1/certificate.png"],
+    ];
+    for (const [request, location] of vercelStyle) {
+      const res = await fetch(`${baseUrl}${request}`, { redirect: "manual" });
+      assert.equal(res.status, 301, request);
+      assert.equal(res.headers.get("location"), location, request);
+    }
+
+    // The rewritten function path keeps working as before.
+    const rewritten: Array<[string, string]> = [
+      [`/api/index?path=${encodeURIComponent(`/tips/0${tipId}`)}`, `/tips/${tipId}`],
+      [`/api/index?path=${encodeURIComponent(`/tips/0${tipId}`)}&ref=x`, `/tips/${tipId}?ref=x`],
+      ["/api/index?path=%2Fe%2F01", "/e/1"],
+      ["/api/index?path=%2Fe%2F01%2Fcertificate.png", "/e/1/certificate.png"],
+    ];
+    for (const [request, location] of rewritten) {
+      const res = await fetch(`${baseUrl}${request}`, { redirect: "manual" });
+      assert.equal(res.status, 301, request);
+      assert.equal(res.headers.get("location"), location, request);
+    }
+
+    for (const path of [`/tips/${tipId}`, "/e/1", "/e/1/certificate.png"]) {
+      for (const request of [path, `${path}?path=${encodeURIComponent(path)}`, `/api/index?path=${encodeURIComponent(path)}`]) {
+        const res = await fetch(`${baseUrl}${request}`, { redirect: "manual" });
+        assert.equal(res.status, 200, request);
+      }
+    }
+  });
 });
