@@ -333,20 +333,6 @@ export function renderStartPage(guide: NextGuide): string {
       </section>
       <p class="muted">${e(guide.notice)}</p>
       <p class="copy-status" id="copy-status" role="status" hidden></p>
-      <script>
-      (function () {
-        document.addEventListener("click", function (ev) {
-          var btn = ev.target.closest && ev.target.closest("[data-copy]");
-          if (!btn) return;
-          var field = document.getElementById(btn.getAttribute("data-copy"));
-          var status = document.getElementById("copy-status");
-          function say(msg) { if (status) { status.hidden = false; status.textContent = msg; } }
-          if (!field) return;
-          if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(field.value).then(function () { say("Prompt copied. Paste it into your AI."); }, function () { field.select(); say("Select the text and copy it yourself."); });
-          } else { field.select(); say("Select the text and copy it yourself."); }
-        });
-      })();
-      </script>`,
+      <script src="/app.js" defer></script>`,
   });
 }
