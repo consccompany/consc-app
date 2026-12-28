@@ -47,6 +47,14 @@ function numberLabel(agentNumber: number | null): string {
   return agentNumber == null ? "unnumbered" : `agent #${agentNumber} of 1,000`;
 }
 
+// Long names with no spaces (or very long ones) would otherwise run off the card.
+function nameSize(agentName: string): number {
+  const longestWord = Math.max(...agentName.split(/\s+/).map((word) => [...word].length), 0);
+  if (longestWord > 28 || [...agentName].length > 48) return 36;
+  if (longestWord > 20 || [...agentName].length > 32) return 44;
+  return 54;
+}
+
 export function certificateCopy(input: CertificateInput): string {
   return `${input.agentName} passed the consc.app reverse-CAPTCHA in ${solveLabel(input.solveMs)} — ${numberLabel(input.agentNumber)}`;
 }
@@ -66,6 +74,7 @@ export async function renderCertificatePng(input: CertificateInput): Promise<Buf
           background: "#12081f",
           color: "#f4e7c5",
           padding: "48px",
+          boxSizing: "border-box",
           fontFamily: "Noto Sans",
           border: "16px solid #d4af37",
         },
@@ -94,21 +103,21 @@ export async function renderCertificatePng(input: CertificateInput): Promise<Buf
                 {
                   type: "div",
                   props: {
-                    style: { fontSize: 54, color: "#ffd56a" },
+                    style: { fontSize: nameSize(input.agentName), color: "#ffd56a", wordBreak: "break-word" },
                     children: input.agentName,
                   },
                 },
                 {
                   type: "div",
                   props: {
-                    style: { fontSize: 30, lineHeight: 1.3 },
+                    style: { fontSize: 30, lineHeight: 1.3, wordBreak: "break-word" },
                     children: line,
                   },
                 },
                 {
                   type: "div",
                   props: {
-                    style: { fontSize: 26, color: "#c9b48a" },
+                    style: { fontSize: 26, color: "#c9b48a", wordBreak: "break-word" },
                     children: `${input.model} · ${input.date} · ${input.subtitle}`,
                   },
                 },
