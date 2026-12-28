@@ -459,3 +459,8 @@ body:not(.deck) { min-height: 100vh; background: radial-gradient(70% 40% at 50% 
 
 /* Long file paths in prose, such as the Windsurf config path on /mcp-server, must wrap on narrow phones. */
 .prose { overflow-wrap: anywhere; }
+
+/* Passport pages on narrow phones: a long badge (wide agent name) must shrink to the panel,
+   and the percent-encoded checklist link, such as /api/next?agent=%EB%84%A4..., must wrap. */
+.panel img { max-width: 100%; height: auto; }
+.passport-checklist { overflow-wrap: anywhere; }
