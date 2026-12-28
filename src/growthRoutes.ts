@@ -17,6 +17,7 @@ const DATA_PATHS = new Set([
   "/news.json",
   "/.well-known/ai-plugin.json",
   "/.well-known/llm.txt",
+  "/.well-known/llms.txt",
   "/api/next",
   "/start.txt",
 ]);
@@ -67,6 +68,7 @@ export function registerGrowthRoutes(app: Express, options: { llmsTxt: () => str
 
   route("/.well-known/ai-plugin.json", json, async () => JSON.stringify(aiPluginManifest(), null, 2));
   route("/.well-known/llm.txt", "text/plain; charset=utf-8", async () => options.llmsTxt());
+  route("/.well-known/llms.txt", "text/plain; charset=utf-8", async () => options.llmsTxt());
 
   route("/directory.json", json, async () => {
     const directory = await getDirectory();
