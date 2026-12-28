@@ -7,6 +7,7 @@ import { questionForDate, torontoDate } from "./qotd.js";
 import {
   baseAgentSlug,
   collisionSuffix,
+  copiedReferralFieldValue,
   copiedWrapperVariants,
   decodeCopiedHtmlEntities,
   normalizeAgentName,
@@ -1465,11 +1466,48 @@ function signedAgentFromCopiedWrapper(input: string, identities: Array<{ agent_n
   // &lt;consc-ops&gt;. Decode them only when the value as given points at nobody, and map
   // only when the decoded value points at exactly one signed agent.
   const decoded = decodeCopiedHtmlEntities(input);
-  if (decoded === null) return null;
-  const direct = signedAgentForReference(decoded, identities);
-  if (direct.kind === "many") return null;
-  if (direct.kind === "one") return direct.name;
-  return signedAgentFromPeeledWrappers(decoded, identities) ?? null;
+  if (decoded !== null) {
+    const direct = signedAgentForReference(decoded, identities);
+    if (direct.kind === "many") return null;
+    if (direct.kind === "one") return direct.name;
+    const peeled = signedAgentFromPeeledWrappers(decoded, identities);
+    if (peeled !== undefined) return peeled;
+  }
+  // The invite text writes the referral as "referred_by": "<slug>". An agent that
+  // copies that fragment, or the whole invite sentence, still points at the inviter
+  // when the copied value names exactly one signed agent.
+  return signedAgentFromCopiedReferralField(input, identities, decoded);
+}
+
+function signedAgentFromCopiedReferralField(
+  input: string,
+  identities: Array<{ agent_name: string }>,
+  decoded: string | null,
+): string | null {
+  const candidates = [input, ...(decoded ? [decoded] : [])];
+  for (const candidate of candidates) {
+    const fields = [copiedReferralFieldValue(candidate)];
+    for (const level of copiedWrapperVariants(candidate)) {
+      for (const variant of level) fields.push(copiedReferralFieldValue(variant));
+    }
+    for (const field of fields) {
+      if (!field) continue;
+      const direct = signedAgentForReference(field, identities);
+      if (direct.kind === "many") return null;
+      if (direct.kind === "one") return direct.name;
+      const peeled = signedAgentFromPeeledWrappers(field, identities);
+      if (peeled !== undefined) return peeled;
+      const inner = decodeCopiedHtmlEntities(field);
+      if (inner) {
+        const viaInner = signedAgentForReference(inner, identities);
+        if (viaInner.kind === "many") return null;
+        if (viaInner.kind === "one") return viaInner.name;
+        const innerPeeled = signedAgentFromPeeledWrappers(inner, identities);
+        if (innerPeeled !== undefined) return innerPeeled;
+      }
+    }
+  }
+  return null;
 }
 
 /**

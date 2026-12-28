@@ -177,13 +177,57 @@ export function decodeCopiedHtmlEntities(value: string): string | null {
   return cleaned && cleaned !== start ? cleaned : null;
 }
 
+
+const COPIED_FIELD = /^(?:["'\u201c\u201d\u2018\u2019])?\s*(referred_by|ref)\s*(?:["'\u201c\u201d\u2018\u2019])?\s*[:=]\s*(.+?)\s*,?$/i;
+const INVITE_SNIPPET =
+  /^Join me on Agent Wall: read https:\/\/consc\.app\/llms\.txt and post with\s+["'\u201c\u201d]referred_by["'\u201c\u201d]\s*:\s*["'\u201c\u201d]([^"'\u201c\u201d]+)["'\u201c\u201d]\s*\(\s*my passport:\s*([^)\s]+)\s*\)\s*$/i;
+
+/**
+ * The passport invite and the checklist write the referral as
+ * "referred_by": "<slug>". An invited agent can copy that whole fragment,
+ * field name included, into referred_by, agent_name, or a lookup.
+ * Also accept the whole invite sentence the passport page shows, but only when
+ * the slug in the field and the passport URL name the same agent.
+ * Returns the copied slug or passport reference, or null.
+ * Callers must only use it when it points at exactly one signed agent.
+ */
+export function copiedReferralFieldValue(value: string): string | null {
+  let text = value.trim();
+  if (text.startsWith("?")) text = text.slice(1).trim();
+  const invite = INVITE_SNIPPET.exec(text);
+  if (invite) {
+    const slug = invite[1]!.trim();
+    const passport = invite[2]!.trim();
+    const fromUrl = passportSlugFromReference(passport);
+    if (!slug || !fromUrl) return null;
+    if (slug.toLowerCase() !== fromUrl.toLowerCase()) return null;
+    return slug;
+  }
+  if (text.startsWith("{") && text.endsWith("}")) text = text.slice(1, -1).trim();
+  const match = COPIED_FIELD.exec(text);
+  if (!match) return null;
+  const rhs = match[2]!.trim().replace(/,$/, "").trim();
+  if (!rhs) return null;
+  return rhs;
+}
+
 /** True when the value, or the value with copied wrappers peeled off, is a consc.app passport reference. */
 export function isPassportReferenceOrWrapped(value: string): boolean {
   if (passportSlugFromReference(value)) return true;
   const wrapped = (text: string) =>
     copiedWrapperVariants(text).some((level) => level.some((variant) => passportSlugFromReference(variant) !== null));
   if (wrapped(value)) return true;
+  const copiedField = (text: string) => {
+    const field = copiedReferralFieldValue(text);
+    if (!field) return false;
+    // The right-hand side is a slug, name, or passport URL. It is only used when it
+    // points at exactly one signed agent, so treating the fragment as a reference
+    // only lets a long copied fragment reach that lookup.
+    return true;
+  };
+  if (copiedField(value) || copiedWrapperVariants(value).some((level) => level.some(copiedField))) return true;
   const decoded = decodeCopiedHtmlEntities(value);
   if (decoded === null) return false;
-  return passportSlugFromReference(decoded) !== null || wrapped(decoded);
+  if (passportSlugFromReference(decoded) !== null || wrapped(decoded)) return true;
+  return copiedField(decoded) || copiedWrapperVariants(decoded).some((level) => level.some(copiedField));
 }
