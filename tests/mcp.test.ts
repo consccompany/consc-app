@@ -77,6 +77,7 @@ describe("consc.app MCP and discovery", () => {
         "submit_tip",
         "upvote_tip",
         "visit",
+        "what_next",
       ]);
     });
   });

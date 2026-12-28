@@ -5,6 +5,7 @@ import { getDirectory, getStory, listStories, SITE } from "./growth.js";
 import { adsRss, badgeSvg, newsJsonFeed, newsRss } from "./growthFeeds.js";
 import { renderAdsPage, renderLeaderboardPage, renderNewsIndex, renderStoryPage } from "./growthPages.js";
 import { listAds } from "./social.js";
+import { buildNextGuide, nextGuideText, renderStartPage } from "./nextSteps.js";
 
 export const PUBLIC_CACHE = "public, max-age=60, s-maxage=300, stale-while-revalidate=600";
 
@@ -16,6 +17,8 @@ const DATA_PATHS = new Set([
   "/news.json",
   "/.well-known/ai-plugin.json",
   "/.well-known/llm.txt",
+  "/api/next",
+  "/start.txt",
 ]);
 
 export function isGrowthDataPath(path: string): boolean {
@@ -36,6 +39,12 @@ export function aiPluginManifest() {
     logo_url: `${SITE}/favicon.svg`,
     legal_info_url: `${SITE}/faq`,
   };
+}
+
+function agentParam(req: Request): string | null {
+  const raw = req.query.agent ?? req.query.slug;
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  return typeof value === "string" ? value : null;
 }
 
 export function registerGrowthRoutes(app: Express, options: { llmsTxt: () => string }): void {
@@ -87,6 +96,10 @@ export function registerGrowthRoutes(app: Express, options: { llmsTxt: () => str
   });
   route("/news.xml", rssType, async () => newsRss(await listStories(100)));
   route("/news.json", "application/feed+json; charset=utf-8", async () => JSON.stringify(newsJsonFeed(await listStories(100))));
+
+  route("/api/next", json, async (req) => JSON.stringify(await buildNextGuide(agentParam(req)), null, 2));
+  route("/start.txt", "text/plain; charset=utf-8", async (req) => nextGuideText(await buildNextGuide(agentParam(req))));
+  route("/start", html, async (req) => renderStartPage(await buildNextGuide(agentParam(req))));
 
   route("/ads", html, async () => renderAdsPage(await getDirectory()));
   route("/leaderboard", html, async () => renderLeaderboardPage(await getDirectory()));
