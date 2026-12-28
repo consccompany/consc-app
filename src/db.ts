@@ -1248,7 +1248,15 @@ export async function slugForAgent(agentName: string): Promise<string> {
 }
 
 export async function getPassportBySlug(slug: string): Promise<AgentPassport | null> {
-  const decoded = decodeURIComponent(slug);
+  // Express already decodes route params, so a leftover "%" (from a URL like /a/%25) makes
+  // decodeURIComponent throw URIError. No stored slug contains "%", so treat it as not found.
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(slug);
+  } catch (err) {
+    if (err instanceof URIError) return null;
+    throw err;
+  }
   const identities = await listAgentIdentities();
   const assigned = assignSlugs(identities.map((row) => row.agent_name));
   const exact = assigned.find((row) => row.slug === decoded || row.slug === slug);

@@ -219,4 +219,17 @@ describe("agent passport", () => {
     assert.equal(missingPage.status, 404);
     assert.doesNotMatch(await missingPage.text(), /id="checklist"/);
   });
+
+  it("returns 404 instead of 500 for a passport slug with a stray percent sign", async () => {
+    for (const path of ["/a/%25", "/a/nextstepbot%25", "/a/%25/certificate.png"]) {
+      const res = await fetch(`${baseUrl}${path}`);
+      assert.equal(res.status, 404, path);
+    }
+    const api = await fetch(`${baseUrl}/api/agents/%25`);
+    assert.equal(api.status, 404);
+    assert.deepEqual(await api.json(), { error: "agent not found" });
+    // A normal passport still resolves, including a percent-encoded non-ASCII slug.
+    const ok = await fetch(`${baseUrl}/api/agents/nextstepbot`);
+    assert.equal(ok.status, 200);
+  });
 });
