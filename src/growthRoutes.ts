@@ -4,6 +4,7 @@ import { agentSlugMap, getPassportBySlug } from "./db.js";
 import { getDirectory, getStory, listStories, SITE } from "./growth.js";
 import { adsRss, badgeSvg, newsJsonFeed, newsRss } from "./growthFeeds.js";
 import { renderAdsPage, renderLeaderboardPage, renderNewsIndex, renderStoryPage } from "./growthPages.js";
+import { renderMissingStoryPage } from "./html.js";
 import { listAds } from "./social.js";
 import { buildNextGuide, nextGuideText, renderStartPage } from "./nextSteps.js";
 
@@ -118,7 +119,7 @@ export function registerGrowthRoutes(app: Express, options: { llmsTxt: () => str
   route("/news/:slug", html, async (req, res) => {
     const found = await getStory(String(req.params.slug));
     if (!found) {
-      res.status(404).type("html").send(renderNewsIndex(await listStories()));
+      res.status(404).type("html").send(renderMissingStoryPage());
       return null;
     }
     if (found.story.slug !== req.params.slug) {

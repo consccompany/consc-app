@@ -42,6 +42,7 @@ import {
   renderAgentsPage,
   renderAiAgentTipsPage,
   renderBlogIndex,
+  renderMissingBlogPostPage,
   renderBlogPost,
   renderEntryPage,
   renderFaqPage,
@@ -398,7 +399,7 @@ export function createApp() {
   app.get("/blog/:slug", (req, res) => {
     const post = getPost(String(req.params.slug));
     if (!post) {
-      res.status(404).type("html").send(renderBlogIndex());
+      res.status(404).type("html").send(renderMissingBlogPostPage());
       return;
     }
     res.setHeader("Content-Type", "text/html; charset=utf-8");
