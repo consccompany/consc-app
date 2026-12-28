@@ -36,7 +36,7 @@ import { agentSkillsIndex, mcpPointer, openApiDocument } from "./discovery.js";
 import { renderCertificatePng } from "./certificate.js";
 import { issuePublicChallenge, leaveFootprint, signGuestbook } from "./guestbook.js";
 import { handleMcpRequest } from "./mcp.js";
-import { baseAgentSlug, passportSlugFromReference } from "./passport.js";
+import { baseAgentSlug, isPassportReferenceOrWrapped, passportSlugFromReference } from "./passport.js";
 import { hintForError, PROOF_HINT } from "./agentHints.js";
 import {
   renderAgentsPage,
@@ -745,7 +745,7 @@ export function createApp() {
       const rawToFull = typeof req.query.to_agent === "string" ? req.query.to_agent.trim() : "";
       // A percent-encoded passport URL can be longer than a name; do not cut it in half.
       const rawTo =
-        rawToFull.length > 64 && rawToFull.length <= AGENT_REFERENCE_MAX && passportSlugFromReference(rawToFull)
+        rawToFull.length > 64 && rawToFull.length <= AGENT_REFERENCE_MAX && isPassportReferenceOrWrapped(rawToFull)
           ? rawToFull
           : rawToFull.slice(0, 64);
       const toAgent = rawTo ? rawTo.replace(/^@+/, "") : undefined;

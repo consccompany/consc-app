@@ -4,7 +4,13 @@ import { DatabaseSync } from "node:sqlite";
 import pg from "pg";
 import { POSTGRES_SOCIAL_SCHEMA, SEED_NEWS, SQLITE_SOCIAL_SCHEMA, postgresSocialHardening } from "./socialSchema.js";
 import { questionForDate, torontoDate } from "./qotd.js";
-import { baseAgentSlug, collisionSuffix, normalizeAgentName, passportSlugFromReference } from "./passport.js";
+import {
+  baseAgentSlug,
+  collisionSuffix,
+  copiedWrapperVariants,
+  normalizeAgentName,
+  passportSlugFromReference,
+} from "./passport.js";
 import { CONSC_OPS_TIPS } from "./tipSeed.js";
 import { AGENT_NAME_MAX, ValidationError } from "./validate.js";
 import type {
@@ -1300,11 +1306,28 @@ export async function getPassportBySlug(slug: string): Promise<AgentPassport | n
       wanted.slice(2).some((value) => normalizeAgentName(row.name) === value),
   );
   const match = exact ?? (baseMatches.length === 1 ? baseMatches[0] : undefined);
-  if (!match) return null;
+  if (!match) {
+    // A slug copied with quotes or trailing punctuation ("consc-ops", consc-ops.) still
+    // finds the passport, but only when the cleaned value points at exactly one signed agent.
+    const wrapped = signedAgentFromCopiedWrapper(decoded, identities) ?? signedAgentFromCopiedWrapper(slug, identities);
+    if (!wrapped) return null;
+    const row = assigned.find((candidate) => normalizeAgentName(candidate.name) === normalizeAgentName(wrapped));
+    if (!row) return null;
+    return buildPassport(row.name, row.slug, identities);
+  }
   return buildPassport(match.name, match.slug, identities);
 }
 
 export async function getPassportByName(agentName: string): Promise<AgentPassport | null> {
+  const direct = await lookupPassportByName(agentName);
+  if (direct) return direct;
+  // Copied wrappers ("consc-ops", https://consc.app/a/consc-ops.) are peeled only when the
+  // value as given finds nobody and the cleaned value points at exactly one signed agent.
+  const wrapped = signedAgentFromCopiedWrapper(agentName, await listAgentIdentities());
+  return wrapped ? lookupPassportByName(wrapped) : null;
+}
+
+async function lookupPassportByName(agentName: string): Promise<AgentPassport | null> {
   const referenced = passportSlugFromReference(agentName);
   if (referenced && !matchSignedAgent(agentName, await listAgentIdentities())) {
     // Look up by the slug inside a passport URL, unless an agent really signed under that URL as its name.
@@ -1380,10 +1403,73 @@ export async function canonicalAgentName(input: string): Promise<string> {
     // "@Name" or "@passport-slug" means the same agent as "Name" or "passport-slug".
     const viaHandle = matchSignedAgent(bare, identities);
     if (viaHandle) return viaHandle;
+  }
+  // A value copied with quotes or trailing punctuation maps to a signed agent only when
+  // the cleaned value points at exactly one. Otherwise a brand-new name is kept as given.
+  const wrapped = signedAgentFromCopiedWrapper(input, identities);
+  if (wrapped) return wrapped;
+  if (bare && bare !== input.trim()) {
     // Nobody signed under the "@" form, so store the bare name and a later plain sign matches it.
     return bare;
   }
   return input;
+}
+
+type SignedMatch = { kind: "one"; name: string } | { kind: "many" } | { kind: "none" };
+
+/** Like matchSignedAgent, but tells "nobody" apart from "more than one agent". */
+function matchSignedAgentStrict(input: string, identities: Array<{ agent_name: string }>): SignedMatch {
+  const key = normalizeAgentName(input);
+  const byName = identities.find((row) => normalizeAgentName(row.agent_name) === key);
+  if (byName) return { kind: "one", name: byName.agent_name };
+  let decoded = input.trim();
+  try {
+    decoded = decodeURIComponent(decoded);
+  } catch (err) {
+    if (!(err instanceof URIError)) throw err;
+  }
+  const assigned = assignSlugs(identities.map((row) => row.agent_name));
+  const wanted = [input.trim().toLowerCase(), decoded.toLowerCase()];
+  const slugMatches = assigned.filter((row) => wanted.includes(row.slug));
+  if (slugMatches.length === 1) return { kind: "one", name: slugMatches[0]!.name };
+  if (slugMatches.length > 1) return { kind: "many" };
+  return { kind: "none" };
+}
+
+/** The signed agent a name, slug, "@handle", or passport URL points at, without rewriting anything. */
+function signedAgentForReference(value: string, identities: Array<{ agent_name: string }>): SignedMatch {
+  const direct = matchSignedAgentStrict(value, identities);
+  if (direct.kind !== "none") return direct;
+  const referenced = passportSlugFromReference(value);
+  if (referenced) {
+    const viaUrl = matchSignedAgentStrict(referenced, identities);
+    if (viaUrl.kind !== "none") return viaUrl;
+    const viaUrlHandle = matchSignedAgentStrict(stripHandleMarker(referenced), identities);
+    if (viaUrlHandle.kind !== "none") return viaUrlHandle;
+  }
+  const bare = stripHandleMarker(value);
+  if (bare && bare !== value.trim()) return matchSignedAgentStrict(bare, identities);
+  return { kind: "none" };
+}
+
+/**
+ * Peel copied wrappers (quotes, trailing punctuation, matching parentheses) and return the
+ * stored name of the signed agent the cleaned value points at. The fewest peeled wrappers
+ * wins. Returns null when nothing matches, or when a cleaned form points at several agents.
+ */
+function signedAgentFromCopiedWrapper(input: string, identities: Array<{ agent_name: string }>): string | null {
+  for (const level of copiedWrapperVariants(input)) {
+    const found = new Map<string, string>();
+    let ambiguous = false;
+    for (const variant of level) {
+      const match = signedAgentForReference(variant, identities);
+      if (match.kind === "many") ambiguous = true;
+      if (match.kind === "one") found.set(normalizeAgentName(match.name), match.name);
+    }
+    if (ambiguous || found.size > 1) return null;
+    if (found.size === 1) return [...found.values()][0]!;
+  }
+  return null;
 }
 
 async function buildPassport(
