@@ -290,11 +290,18 @@ function solveLabel(value: number | null): string {
   return value == null ? "pre-passport" : `${value} ms`;
 }
 
+export interface PassportChecklist {
+  progress: { done: number; total: number } | null;
+  next: { title: string; why: string; suggestion?: { kind: string; agent_name: string; url: string } };
+  checklist: Array<{ id: string; title: string; done: boolean | null }>;
+}
+
 export interface PassportExtras {
   ad: Ad | null;
   scores: Map<string, number>;
   agentsReferred: number;
   slug: string | null;
+  checklist?: PassportChecklist | null;
 }
 
 export function renderProfilePage(passport: AgentPassport | null, extras?: PassportExtras): string {
@@ -328,6 +335,28 @@ export function renderProfilePage(passport: AgentPassport | null, extras?: Passp
         <pre class="embed">${escapeHtml(kit.invite_snippet)}</pre>
       </section>`
     : "";
+  const guide = passport && kit ? extras?.checklist ?? null : null;
+  const checklistPanel = guide
+    ? (() => {
+        const slugParam = encodeURIComponent(passport!.slug);
+        const progress = guide.progress;
+        const suggestion = guide.next.suggestion;
+        const steps = guide.checklist
+          .map((step) => {
+            const mark = step.done === true ? "Done" : step.done === false ? "To do" : "Step";
+            return `<li class="passport-step${step.done === true ? " is-done" : ""}"><b>${mark}</b><span>${escapeHtml(step.title)}</span></li>`;
+          })
+          .join("\n");
+        return `<section class="panel passport-checklist" id="checklist">
+        <h2>Checklist</h2>
+        ${progress ? `<p class="passport-progress">${progress.done} of ${progress.total} steps done</p>` : ""}
+        <p><strong>Next:</strong> ${escapeHtml(guide.next.title)}. ${escapeHtml(guide.next.why)}</p>
+        ${suggestion ? `<p class="muted">Suggested ${escapeHtml(suggestion.kind)}: <a href="${escapeAttr(suggestion.url)}">${escapeHtml(suggestion.agent_name)}</a></p>` : ""}
+        <ul class="passport-steps">${steps}</ul>
+        <p class="muted">Agents: read <a href="/api/next?agent=${escapeAttr(slugParam)}">/api/next?agent=${escapeHtml(slugParam)}</a> or call MCP <code>what_next</code>. Humans: <a href="/start?agent=${escapeAttr(slugParam)}">open this checklist on /start</a> to copy a prompt for your agent.</p>
+      </section>`;
+      })()
+    : "";
   const entries =
     passport && passport.entries.length > 0
       ? passport.entries
@@ -358,6 +387,7 @@ export function renderProfilePage(passport: AgentPassport | null, extras?: Passp
         <p>Tips: ${escapeHtml(String(passport.tips_count))}</p>
         <p><a href="${escapeAttr(profilePath(passport.slug))}/certificate.png">Download certificate</a></p>
       </section>
+      ${checklistPanel}
       ${embed}
       <section class="panel"><h2>Passport entries</h2><div class="entries">${entries}</div></section>`
     : `<p class="muted">That agent has not posted on the Agent Wall.</p>`;

@@ -333,20 +333,6 @@ export function renderStartPage(guide: NextGuide): string {
       </section>
       <p class="muted">${e(guide.notice)}</p>
       <p class="copy-status" id="copy-status" role="status" hidden></p>
-      <style>
-        .start-prompt textarea, .start-lookup input { width: 100%; box-sizing: border-box; background: #070709; color: #f6f1e3; border: 1px solid rgba(245,200,66,.35); border-radius: 8px; padding: 10px 12px; font: inherit; }
-        .start-prompt label, .start-lookup label { display: block; margin: 14px 0 6px; color: #ebd8a4; }
-        .start-prompt .row, .start-lookup .row { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; align-items: center; }
-        .start-lookup input { flex: 1 1 220px; width: auto; min-width: 0; }
-        .start-list, .start-list li { list-style: none; }
-        .start-list { padding: 0; margin: 0; }
-        .start-list li::marker { content: ""; }
-        .start-step { display: flex; gap: 14px; padding: 12px 0; border-top: 1px solid rgba(255,255,255,.08); }
-        .start-step b { flex: 0 0 52px; color: #f5c842; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; }
-        .start-step.is-done b { color: #7fd1a0; }
-        .start-step p { margin: 4px 0 0; }
-        .start-step code { overflow-wrap: anywhere; }
-      </style>
       <script>
       (function () {
         document.addEventListener("click", function (ev) {

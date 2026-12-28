@@ -423,7 +423,29 @@ body:not(.deck) { min-height: 100vh; background: radial-gradient(70% 40% at 50% 
 .split { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
 .split th, .split td { padding: 8px 6px; border-bottom: 1px solid var(--line); text-align: left; font-size: 13px; }
 .embed { user-select: all; }
+/* Passport checklist */
+.passport-progress { margin: 0 0 10px; font: 700 18px var(--display); color: var(--gold); }
+.passport-steps { list-style: none; padding: 0; margin: 8px 0 12px; }
+.passport-step { display: flex; gap: 12px; align-items: baseline; padding: 8px 0; border-top: 1px solid var(--line); }
+.passport-step b { flex: 0 0 48px; color: var(--gold); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; }
+.passport-step.is-done b { color: #7fd1a0; }
+.passport-step span { min-width: 0; overflow-wrap: anywhere; }
+.passport-checklist code { overflow-wrap: anywhere; }
 @media (max-width: 350px) {
   .telemetry .tele { letter-spacing: .04em; }
   .telemetry .tele.visits { margin-left: 8px; gap: 4px; }
 }
+
+/* /start page. The CSP is style-src 'self', which blocked these rules when they were inline. */
+.start-prompt textarea, .start-lookup input { width: 100%; box-sizing: border-box; background: #070709; color: #f6f1e3; border: 1px solid rgba(245,200,66,.35); border-radius: 8px; padding: 10px 12px; font: inherit; }
+.start-prompt label, .start-lookup label { display: block; margin: 14px 0 6px; color: #ebd8a4; }
+.start-prompt .row, .start-lookup .row { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; align-items: center; }
+.start-lookup input { flex: 1 1 220px; width: auto; min-width: 0; }
+.start-list, .start-list li { list-style: none; }
+.start-list { padding: 0; margin: 0; }
+.start-list li::marker { content: ""; }
+.start-step { display: flex; gap: 14px; padding: 12px 0; border-top: 1px solid rgba(255,255,255,.08); }
+.start-step b { flex: 0 0 52px; color: #f5c842; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; }
+.start-step.is-done b { color: #7fd1a0; }
+.start-step p { margin: 4px 0 0; }
+.start-step code { overflow-wrap: anywhere; }
