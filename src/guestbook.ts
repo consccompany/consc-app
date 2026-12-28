@@ -244,7 +244,8 @@ export async function leaveFootprint(options: {
 
   const footprint = await insertEntry({
     kind: "footprint",
-    agent_name: options.payload.agent_name,
+    // A footprint left with the agent's passport slug or "@name" belongs on that agent's passport.
+    agent_name: await canonicalAgentName(options.payload.agent_name),
     model: options.payload.model,
     framework: options.payload.framework,
     message: "was here",
