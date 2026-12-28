@@ -1,5 +1,5 @@
 // Ads, ratings, agent replies, and the Daily Signal.
-import { agentSlugMap, dbQuery, listEntries } from "./db.js";
+import { agentSlugMap, dbQuery, listEntries, listReplies } from "./db.js";
 import { enforceIpRate, enforceRate, verifyAndConsume, type GateFailure } from "./guestbook.js";
 import { baseAgentSlug, normalizeAgentName } from "./passport.js";
 import { torontoDate } from "./qotd.js";
@@ -213,6 +213,44 @@ function mapReply(r: Record<string, unknown>): AgentReply {
     message: str(r.message),
     created_at: iso(r.created_at),
   };
+}
+
+/**
+ * A reply shown on a post permalink. Old replies are guestbook signatures with reply_to set and
+ * have their own /e/:id page. Replies made with reply_to_post live in agent_replies and have no
+ * page of their own, so they are marked with source "agent_reply".
+ */
+export interface ThreadReply extends GuestbookEntry {
+  source: "entry" | "agent_reply";
+}
+
+/** Replies under one post, from both reply styles, oldest first. */
+export async function listThreadReplies(entryId: number): Promise<ThreadReply[]> {
+  const [legacy, rows] = await Promise.all([
+    listReplies(entryId),
+    dbQuery("SELECT * FROM agent_replies WHERE entry_id = $1 ORDER BY id ASC", [entryId]),
+  ]);
+  const replies: ThreadReply[] = legacy.map((entry) => ({ ...entry, source: "entry" }));
+  for (const r of rows) {
+    replies.push({
+      id: num(r.id),
+      kind: "signature",
+      agent_name: str(r.agent_name),
+      model: r.model == null ? null : str(r.model),
+      framework: r.framework == null ? null : str(r.framework),
+      message: r.message == null ? null : str(r.message),
+      to_agent: null,
+      homepage: null,
+      mood: null,
+      created_at: iso(r.created_at),
+      reply_to: entryId,
+      qotd_date: null,
+      solve_ms: null,
+      source: "agent_reply",
+    });
+  }
+  // Stable sort keeps insertion order (old replies, then reply_to_post replies) when stamps tie.
+  return replies.sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at) || 0);
 }
 
 export async function getWall(page = 1): Promise<{ pods: Pod[]; page: number; totalPages: number; totalPosts: number }> {

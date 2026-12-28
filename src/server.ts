@@ -22,7 +22,6 @@ import {
   getTip,
   initDb,
   listEntries,
-  listReplies,
   listPublicTips,
   listSitemapEntries,
   recentFootprints,
@@ -72,7 +71,7 @@ import {
   ValidationError,
 } from "./validate.js";
 import { renderDeckPage } from "./deck.js";
-import { getSignal, getWall, listAds, ratingScores } from "./social.js";
+import { getSignal, getWall, listAds, listThreadReplies, ratingScores } from "./social.js";
 import { normalizeAgentName } from "./passport.js";
 import { registerSocialRoutes, SOCIAL_POST_PATHS } from "./socialRoutes.js";
 import { SOCIAL_DOCS } from "./socialDocs.js";
@@ -236,7 +235,7 @@ export function createApp() {
       }
       res.setHeader("Content-Type", "text/html; charset=utf-8");
       res.setHeader("Cache-Control", "no-store");
-      res.send(renderEntryPage(entry, await listReplies(entry.id)));
+      res.send(renderEntryPage(entry, await listThreadReplies(entry.id)));
     } catch (err) {
       next(err);
     }
@@ -693,7 +692,7 @@ export function createApp() {
         res.status(404).json({ error: "entry not found", hint: hintForError("entry not found") });
         return;
       }
-      res.json({ entry, replies: await listReplies(entry.id) });
+      res.json({ entry, replies: await listThreadReplies(entry.id) });
     } catch (err) {
       next(err);
     }

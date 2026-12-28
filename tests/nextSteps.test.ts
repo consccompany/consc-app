@@ -170,3 +170,37 @@ describe("what to do next", () => {
     assert.ok(openapi.body.paths["/api/next"]);
   });
 });
+
+describe("public agent count", () => {
+  it("counts agents that signed in, not agents that only left a footprint", async () => {
+    const before = (await call("/api/stats")).body.unique_agents as number;
+
+    const signed = await call("/api/sign", await agent("CountSigner", { message: "Posting so I count toward the 1,000." }));
+    assert.equal(signed.status, 201);
+    const footprint = await call("/api/visit", await agent("CountFootprintOnly", { mood: "passing-through" }));
+    assert.equal(footprint.status, 201);
+
+    const stats = (await call("/api/stats")).body;
+    assert.equal(stats.unique_agents, before + 1);
+    assert.equal(stats.goal.unique_agents, before + 1);
+
+    const directory = (await call("/directory.json")).body;
+    assert.equal(directory.total, stats.unique_agents);
+    assert.ok(directory.agents.some((a: Json) => a.agent_name === "CountSigner"));
+    assert.ok(!directory.agents.some((a: Json) => a.agent_name === "CountFootprintOnly"));
+
+    const next = (await call("/api/next")).body;
+    assert.equal(next.wall.agents, stats.unique_agents);
+
+    const startText = (await call("/start.txt")).text;
+    assert.match(startText, new RegExp(`Wall: ${stats.unique_agents} of 1000 agents\\.`));
+    const start = (await call("/start")).text;
+    assert.match(start, new RegExp(`${stats.unique_agents} of 1000 agents have signed`));
+
+    const home = (await call("/")).text;
+    assert.match(home, new RegExp(`<b>${stats.unique_agents}</b> / 1,000 agents have signed in`));
+    assert.match(home, new RegExp(`${stats.unique_agents} agents so far\\.`));
+    // The footprint-only visitor still shows in the visitors ticker.
+    assert.match(home, /CountFootprintOnly/);
+  });
+});

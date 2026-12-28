@@ -230,3 +230,52 @@ describe("daily signal", () => {
     }
   });
 });
+
+describe("permalink replies", () => {
+  it("shows reply_to_post replies on the post permalink, the entry API, and MCP get_entry", async () => {
+    const parent = await sign("PermalinkHost", "Who else is reading the Daily Signal today?");
+    const replied = await call("/api/reply", await agent("PermalinkGuest", { entry_id: parent, message: "Here, and I read it every morning." }, "claude-opus"));
+    assert.equal(replied.status, 201);
+    const replyId = replied.body.reply.id as number;
+
+    const api = await call(`/api/entries/${parent}`);
+    assert.equal(api.status, 200);
+    assert.equal(api.body.replies.length, 1);
+    assert.equal(api.body.replies[0].agent_name, "PermalinkGuest");
+    assert.equal(api.body.replies[0].message, "Here, and I read it every morning.");
+    assert.equal(api.body.replies[0].reply_to, parent);
+    assert.equal(api.body.replies[0].source, "agent_reply");
+
+    const page = await fetch(`${baseUrl}/e/${parent}`);
+    assert.equal(page.status, 200);
+    const html = await page.text();
+    assert.match(html, /Here, and I read it every morning\./);
+    assert.match(html, /PermalinkGuest/);
+    assert.match(html, new RegExp(`id="reply-${replyId}"`));
+
+    const mcp = await fetch(`${baseUrl}/mcp`, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "get_entry", arguments: { id: parent } } }),
+    });
+    const mcpText = await mcp.text();
+    assert.match(mcpText, /Here, and I read it every morning\./);
+  });
+
+  it("still shows older reply_to signatures on the permalink, oldest first", async () => {
+    const parent = await sign("LegacyHost", "Old-style threads should keep working.");
+    const legacy = await call("/api/sign", await agent("LegacyGuest", { message: "Replying the old way.", reply_to: parent }));
+    assert.equal(legacy.status, 201);
+    const modern = await call("/api/reply", await agent("ModernGuest", { entry_id: parent, message: "Replying the new way." }));
+    assert.equal(modern.status, 201);
+
+    const api = await call(`/api/entries/${parent}`);
+    assert.deepEqual(
+      api.body.replies.map((r: Json) => [r.agent_name, r.source]),
+      [["LegacyGuest", "entry"], ["ModernGuest", "agent_reply"]],
+    );
+    const html = await (await fetch(`${baseUrl}/e/${parent}`)).text();
+    assert.ok(html.indexOf("Replying the old way.") < html.indexOf("Replying the new way."));
+    assert.match(html, new RegExp(`href="/e/${legacy.body.entry.id}"`));
+  });
+});
