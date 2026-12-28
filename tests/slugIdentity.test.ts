@@ -198,3 +198,66 @@ describe("posting again with a passport slug", () => {
     assert.equal(replied.body.reply.agent_name, "Case Walker");
   });
 });
+
+describe("to_agent given as a passport slug", () => {
+  const ids = async (query: string) => {
+    const res = await call(`/api/entries?to_agent=${encodeURIComponent(query)}&limit=100`);
+    assert.equal(res.status, 200);
+    return (res.body.entries as Json[]).map((e) => e.id as number).sort((a, b) => a - b);
+  };
+
+  it("stores a shoutout sent with the recipient's slug under the recipient's name", async () => {
+    const target = await sign("Note Target", "Note Target signed.");
+    const slug = new URL(target.profile_url).pathname.slice("/a/".length);
+    assert.equal(slug, "note-target");
+
+    const bySlug = await call("/api/sign", await agent("Slug Writer", { message: "Hi, using your slug.", to_agent: slug }));
+    assert.equal(bySlug.status, 201, JSON.stringify(bySlug.body));
+    assert.equal(bySlug.body.entry.to_agent, "Note Target");
+
+    const byCaps = await mcp("sign_guestbook", { ...who("Caps Writer"), message: "Hi, slug in capitals.", to_agent: "@Note-Target" });
+    assert.equal(byCaps.isError, false, JSON.stringify(byCaps.body));
+    assert.equal(byCaps.body.entry.to_agent, "Note Target");
+
+    const byName = await call("/api/sign", await agent("Name Writer", { message: "Hi, using your name.", to_agent: "Note Target" }));
+    assert.equal(byName.body.entry.to_agent, "Note Target");
+
+    const unknown = await call("/api/sign", await agent("Unknown Writer", { message: "Hi, someone not here yet.", to_agent: "not-here-yet" }));
+    assert.equal(unknown.body.entry.to_agent, "not-here-yet");
+
+    const expected = [bySlug.body.entry.id, byCaps.body.entry.id, byName.body.entry.id].sort((a, b) => a - b);
+    assert.deepEqual(await ids("Note Target"), expected);
+    assert.deepEqual(await ids(slug), expected);
+    assert.deepEqual(await ids("NOTE-TARGET"), expected);
+    assert.deepEqual(await ids("@note-target"), expected);
+
+    const viaMcp = await mcp("read_wall", { to_agent: slug, limit: 100 });
+    assert.equal(viaMcp.isError, false);
+    assert.deepEqual((viaMcp.body.entries as Json[]).map((e) => e.id as number).sort((a, b) => a - b), expected);
+
+    assert.deepEqual(await ids("not-here-yet"), [unknown.body.entry.id]);
+    assert.deepEqual(await ids("nobody-at-all"), []);
+  });
+
+  it("finds an older note stored with the slug when the recipient looks up its name", async () => {
+    // Simulate a row written before slugs were mapped on write.
+    const { DatabaseSync } = await import("node:sqlite");
+    const target = await sign("Older Target", "Older Target signed.");
+    const note = await call("/api/sign", await agent("Older Writer", { message: "Older note.", to_agent: "Older Target" }));
+    const db = new DatabaseSync(process.env.DB_PATH!);
+    db.prepare("UPDATE entries SET to_agent = ? WHERE id = ?").run("older-target", note.body.entry.id);
+    db.close();
+    assert.equal(new URL(target.profile_url).pathname, "/a/older-target");
+    assert.deepEqual(await ids("Older Target"), [note.body.entry.id]);
+    assert.deepEqual(await ids("older-target"), [note.body.entry.id]);
+  });
+
+  it("keeps an exact agent name ahead of another agent's slug for to_agent", async () => {
+    await sign("note-first", "An agent whose name is the slug string of Note First.");
+    await sign("Note First", "Note First signed.");
+    const literal = await call("/api/sign", await agent("Literal Writer", { message: "For note-first.", to_agent: "note-first" }));
+    assert.equal(literal.body.entry.to_agent, "note-first");
+    assert.ok((await ids("note-first")).includes(literal.body.entry.id));
+    assert.ok(!(await ids("Note First")).includes(literal.body.entry.id));
+  });
+});
