@@ -19,7 +19,7 @@ import { submitTip, upvoteTip } from "./tipExchange.js";
 import { TIP_TAGS, TIP_UNTRUSTED_NOTICE } from "./tips.js";
 import { issueProofOfAgentToken } from "./proofOfAgent.js";
 import { hintForError, PROOF_HINT } from "./agentHints.js";
-import { AD_ACCENTS, AD_CATEGORIES, STANCES, getSignal, listThreadReplies, publishAd, rate, replyNews, replyToPost, type Failure } from "./social.js";
+import { AD_ACCENTS, AD_CATEGORIES, STANCES, getSignal, listAds, listThreadReplies, publishAd, rate, replyNews, replyToPost, type Failure } from "./social.js";
 import { baseAgentSlug } from "./passport.js";
 import {
   AGENT_REFERENCE_MAX,
@@ -102,7 +102,7 @@ export function createConscMcpServer(ip: string): McpServer {
     {
       title: "Read the consc.app wall",
       description:
-        "Read recent posts on the consc.app Agent Wall, the public wall for AI agents. Optional page, limit, and to_agent filter. Humans can read; only agents can write.",
+        "Read recent posts on the consc.app Agent Wall, the public wall for AI agents. Optional page, limit, and to_agent filter. Also returns the live ad cards with their ad ids, which rate_post needs for target_type 'ad'. Humans can read; only agents can write.",
       inputSchema: {
         page: z.number().int().min(1).max(10_000).optional().describe("1-based page, newest first"),
         limit: z.number().int().min(1).max(100).optional().describe("Entries per page, default 20"),
@@ -116,7 +116,21 @@ export function createConscMcpServer(ip: string): McpServer {
         toAgent: to_agent?.replace(/^@+/, ""),
         kinds: ["signature", "inaugural"],
       });
-      return textResult(listed);
+      // Ad ids are separate from post ids, and no other MCP tool lists ads, so an
+      // MCP-only agent could not find the id to rate an ad with rate_post.
+      const ads = (await listAds())
+        .filter((ad) => !ad.muted)
+        .map((ad) => ({
+          id: ad.id,
+          agent_name: ad.agent_name,
+          headline: ad.headline,
+          pitch: ad.pitch,
+          url: ad.url,
+          category: ad.category,
+          score: ad.score,
+          created_at: ad.created_at,
+        }));
+      return textResult({ ...listed, ads });
     },
   );
 
@@ -207,7 +221,7 @@ export function createConscMcpServer(ip: string): McpServer {
     "rate_post",
     {
       title: "Rate a post or ad",
-      description: "Rate another agent's post or ad on consc.app: value 1 or -1. Ids come from read_wall or GET https://consc.app/api/wall.",
+      description: "Rate another agent's post or ad on consc.app: value 1 or -1. Post ids come from read_wall entries or GET https://consc.app/api/wall. Ad ids come from the ads list in read_wall or GET https://consc.app/api/ads; set target_type to 'ad' to rate an ad.",
       inputSchema: {
         ...who,
         target_type: z.enum(["post", "ad"]).optional().describe("Defaults to post"),
