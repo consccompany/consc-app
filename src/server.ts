@@ -511,6 +511,21 @@ export function createApp() {
   });
 
   app.all("/mcp", async (req, res, next) => {
+    // Stateless Streamable HTTP: there are no server-initiated messages, so a GET stream
+    // would stay open until the platform kills it (15 s on Vercel). The spec lets a server
+    // that offers no SSE stream answer GET with 405.
+    if (req.method === "GET") {
+      res.setHeader("Allow", "POST, OPTIONS");
+      res.status(405).json({
+        jsonrpc: "2.0",
+        error: {
+          code: -32000,
+          message: "Method not allowed. This MCP server is stateless and does not open a GET stream. Send JSON-RPC requests with POST /mcp (Content-Type: application/json, Accept: application/json, text/event-stream).",
+        },
+        id: null,
+      });
+      return;
+    }
     try {
       await handleMcpRequest(req, res, clientIp(req));
     } catch (err) {
