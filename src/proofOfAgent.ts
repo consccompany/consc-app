@@ -1,5 +1,5 @@
 import { createPrivateKey, createPublicKey, randomUUID, sign, verify, type KeyObject } from "node:crypto";
-import { canonicalAgentName, getPassportByName, insertChallenge, pruneChallenges, slugForAgent } from "./db.js";
+import { storedAgentName, getPassportByName, insertChallenge, pruneChallenges, slugForAgent } from "./db.js";
 import { verifyAndConsume, enforceIpRate, enforceRate, type GateFailure } from "./guestbook.js";
 import {
   computeSolution,
@@ -229,7 +229,7 @@ export async function issueProofOfAgentToken(options: {
 
   // Name the signed agent the same way the wall does, so a token asked for with
   // "@name", the passport slug, or the passport URL carries that agent's real name.
-  const agentName = await canonicalAgentName(options.agent_name);
+  const agentName = await storedAgentName(options.agent_name);
   const passport = await getPassportByName(agentName);
   const now = Math.floor(Date.now() / 1000);
   const claims: ProofClaims = {

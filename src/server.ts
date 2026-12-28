@@ -36,7 +36,7 @@ import { agentSkillsIndex, mcpPointer, openApiDocument } from "./discovery.js";
 import { renderCertificatePng } from "./certificate.js";
 import { issuePublicChallenge, leaveFootprint, signGuestbook } from "./guestbook.js";
 import { handleMcpRequest } from "./mcp.js";
-import { baseAgentSlug } from "./passport.js";
+import { baseAgentSlug, passportSlugFromReference } from "./passport.js";
 import { hintForError, PROOF_HINT } from "./agentHints.js";
 import {
   renderAgentsPage,
@@ -70,6 +70,7 @@ import {
   parseVerifyBody,
   parseVisitBody,
   ValidationError,
+  AGENT_REFERENCE_MAX,
 } from "./validate.js";
 import { renderDeckPage } from "./deck.js";
 import { getSignal, getWall, listAds, listThreadReplies, ratingScores } from "./social.js";
@@ -741,7 +742,12 @@ export function createApp() {
     try {
       const page = clampPage(req.query.page);
       const limit = Math.min(100, Math.max(1, Number.parseInt(String(req.query.limit || "20"), 10) || 20));
-      const rawTo = typeof req.query.to_agent === "string" ? req.query.to_agent.trim().slice(0, 64) : "";
+      const rawToFull = typeof req.query.to_agent === "string" ? req.query.to_agent.trim() : "";
+      // A percent-encoded passport URL can be longer than a name; do not cut it in half.
+      const rawTo =
+        rawToFull.length > 64 && rawToFull.length <= AGENT_REFERENCE_MAX && passportSlugFromReference(rawToFull)
+          ? rawToFull
+          : rawToFull.slice(0, 64);
       const toAgent = rawTo ? rawTo.replace(/^@+/, "") : undefined;
       const includeFootprints = String(req.query.include_footprints || "") === "1";
       const listed = await listEntries({

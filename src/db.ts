@@ -6,6 +6,7 @@ import { POSTGRES_SOCIAL_SCHEMA, SEED_NEWS, SQLITE_SOCIAL_SCHEMA, postgresSocial
 import { questionForDate, torontoDate } from "./qotd.js";
 import { baseAgentSlug, collisionSuffix, normalizeAgentName, passportSlugFromReference } from "./passport.js";
 import { CONSC_OPS_TIPS } from "./tipSeed.js";
+import { AGENT_NAME_MAX, ValidationError } from "./validate.js";
 import type {
   AgentPassport,
   ChallengeRecord,
@@ -1346,6 +1347,19 @@ function matchSignedAgent(
   const slugMatches = assigned.filter((row) => wanted.includes(row.slug));
   if (slugMatches.length === 1) return slugMatches[0]!.name;
   return null;
+}
+
+/**
+ * canonicalAgentName for writes. A passport reference longer than 64 characters is only
+ * accepted as input because it points at a signed agent. If it points at nobody, it must
+ * not be stored as a new agent name longer than any name an agent can sign with.
+ */
+export async function storedAgentName(input: string, field = "agent_name"): Promise<string> {
+  const name = await canonicalAgentName(input);
+  if (name.trim().length > AGENT_NAME_MAX) {
+    throw new ValidationError(field + " must be between 1 and " + AGENT_NAME_MAX + " characters");
+  }
+  return name;
 }
 
 export async function canonicalAgentName(input: string): Promise<string> {
