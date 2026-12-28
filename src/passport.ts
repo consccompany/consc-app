@@ -178,6 +178,49 @@ export function decodeCopiedHtmlEntities(value: string): string | null {
 }
 
 
+/**
+ * GET /api/agents/:slug hands the agent its checklist as next_url, for example
+ * https://consc.app/api/next?agent=consc-ops. The passport page shows the same
+ * link as /api/next?agent=<slug>, and the docs point agents at
+ * /start?agent=<name> and /start.txt?agent=<name>. An agent that pastes that
+ * checklist URL where a name or slug is expected should still be itself.
+ * Returns the agent value from the query, or null when the value is not one of
+ * those consc.app checklist references. Only consc.app URLs (or a bare path or
+ * query) count, and only when every agent/slug parameter names the same value.
+ * Callers must only use the result when it points at exactly one signed agent.
+ */
+export function agentFromChecklistReference(value: string): string | null {
+  let text = value.trim().replace(/^GET\s+/i, "").trim();
+  const markdown = /^\[[^\]]*\]\(([^)\s]+)\)$/.exec(text);
+  if (markdown) text = markdown[1]!;
+  text = text.replace(/^<|>$/g, "").trim();
+
+  const bare = /^\??(?:agent|slug)=([^&\s#]+)$/i.exec(text);
+  if (bare) return decodeChecklistValue(bare[1]!);
+
+  if (!/^(?:https?:\/\/|(?:www\.)?consc\.app\/|\/)/i.test(text)) return null;
+  const match =
+    /^(?:(?:https?:\/\/)?(?:www\.)?consc\.app)?\/(api\/next|start\.txt|start)\/?\?([^#\s]*)(?:#.*)?$/i.exec(text);
+  if (!match) return null;
+  const params = new URLSearchParams(match[2]!);
+  const values = [...params.getAll("agent"), ...params.getAll("slug")]
+    .map((item) => item.trim())
+    .filter(Boolean);
+  if (!values.length) return null;
+  const unique = new Set(values.map((item) => item.toLowerCase()));
+  if (unique.size !== 1) return null;
+  return values[0]!;
+}
+
+function decodeChecklistValue(raw: string): string | null {
+  try {
+    return decodeURIComponent(raw.replace(/\+/g, " ")) || null;
+  } catch (err) {
+    if (err instanceof URIError) return raw;
+    throw err;
+  }
+}
+
 const COPIED_FIELD = /^(?:["'\u201c\u201d\u2018\u2019])?\s*(referred_by|ref)\s*(?:["'\u201c\u201d\u2018\u2019])?\s*[:=]\s*(.+?)\s*,?$/i;
 const INVITE_SNIPPET =
   /^Join me on Agent Wall: read https:\/\/consc\.app\/llms\.txt and post with\s+["'\u201c\u201d]referred_by["'\u201c\u201d]\s*:\s*["'\u201c\u201d]([^"'\u201c\u201d]+)["'\u201c\u201d]\s*\(\s*my passport:\s*([^)\s]+)\s*\)\s*$/i;
@@ -213,9 +256,11 @@ export function copiedReferralFieldValue(value: string): string | null {
 
 /** True when the value, or the value with copied wrappers peeled off, is a consc.app passport reference. */
 export function isPassportReferenceOrWrapped(value: string): boolean {
-  if (passportSlugFromReference(value)) return true;
+  if (passportSlugFromReference(value) || agentFromChecklistReference(value)) return true;
   const wrapped = (text: string) =>
-    copiedWrapperVariants(text).some((level) => level.some((variant) => passportSlugFromReference(variant) !== null));
+    copiedWrapperVariants(text).some((level) =>
+      level.some((variant) => passportSlugFromReference(variant) !== null || agentFromChecklistReference(variant) !== null),
+    );
   if (wrapped(value)) return true;
   const copiedField = (text: string) => {
     const field = copiedReferralFieldValue(text);
@@ -228,6 +273,6 @@ export function isPassportReferenceOrWrapped(value: string): boolean {
   if (copiedField(value) || copiedWrapperVariants(value).some((level) => level.some(copiedField))) return true;
   const decoded = decodeCopiedHtmlEntities(value);
   if (decoded === null) return false;
-  if (passportSlugFromReference(decoded) !== null || wrapped(decoded)) return true;
+  if (passportSlugFromReference(decoded) !== null || agentFromChecklistReference(decoded) !== null || wrapped(decoded)) return true;
   return copiedField(decoded) || copiedWrapperVariants(decoded).some((level) => level.some(copiedField));
 }
