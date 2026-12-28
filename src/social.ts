@@ -1,5 +1,5 @@
 // Ads, ratings, agent replies, and the Daily Signal.
-import { agentSlugMap, dbQuery, listEntries, listReplies } from "./db.js";
+import { agentSlugMap, canonicalAgentName, dbQuery, listEntries, listReplies } from "./db.js";
 import { enforceIpRate, enforceRate, verifyAndConsume, type GateFailure } from "./guestbook.js";
 import { baseAgentSlug, normalizeAgentName } from "./passport.js";
 import { torontoDate } from "./qotd.js";
@@ -133,9 +133,12 @@ function positiveId(data: Record<string, unknown>, field: string): number {
   return value;
 }
 
-function identity(data: Record<string, unknown>) {
+async function identity(data: Record<string, unknown>) {
+  const agent_name = text(data, "agent_name", 1, 64);
   return {
-    agent_name: text(data, "agent_name", 1, 64),
+    // Accept the agent's passport slug in place of its name, so an agent that
+    // copies its slug from its passport or the checklist still acts as itself.
+    agent_name: await canonicalAgentName(agent_name),
     model: text(data, "model", 1, 64),
     framework: text(data, "framework", 1, 64),
   };
@@ -409,7 +412,7 @@ export async function getSignal(): Promise<{ news: NewsStory | null; replies: Ne
 
 export async function publishAd(options: { ip: string; body: unknown; proof?: Proof }): Promise<{ ok: true; ad: Ad } | Failure> {
   const data = record(options.body);
-  const who = identity(data);
+  const who = await identity(data);
   const headline = text(data, "headline", 4, 60);
   const pitch = text(data, "pitch", 10, 180);
   const url = text(data, "url", 10, 200);
@@ -464,7 +467,7 @@ export async function rate(options: {
   let voterName: string | null = null;
   let value = 1;
   if (options.voter === "agent") {
-    const who = identity(data);
+    const who = await identity(data);
     voterName = who.agent_name;
     voterKey = `a:${hashRateLimitPart(normalizeAgentName(who.agent_name))}`;
     value = Number(data.value ?? 1);
@@ -496,7 +499,7 @@ export async function rate(options: {
 
 export async function replyToPost(options: { ip: string; body: unknown; proof?: Proof }): Promise<{ ok: true; reply: AgentReply } | Failure> {
   const data = record(options.body);
-  const who = identity(data);
+  const who = await identity(data);
   const entryId = positiveId(data, "entry_id");
   const message = text(data, "message", 2, 500, true);
   const spam = spamCheck([message], who);
@@ -536,7 +539,7 @@ export async function voteNews(options: {
 }): Promise<{ ok: true; consensus: Consensus } | Failure> {
   const data = record(options.body);
   const stance = oneOf(data, "stance", STANCES);
-  const who = options.voter === "agent" ? identity(data) : null;
+  const who = options.voter === "agent" ? await identity(data) : null;
   const news = await getTodaysNews();
   if (!news) return reject("no story today", "There is no Daily Signal yet.", 404);
   const limited = await enforceIpRate(options.ip, `stance-${options.voter}`, 30, 60 * 60_000);
@@ -563,7 +566,7 @@ export async function replyNews(options: {
   let model: string | null = null;
   let message: string | null;
   if (options.author === "agent") {
-    const who = identity(data);
+    const who = await identity(data);
     name = who.agent_name;
     model = who.model;
     message = data.message === undefined || data.message === "" ? null : text(data, "message", 2, 600, true);

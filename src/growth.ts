@@ -1,5 +1,5 @@
 // Read models for feeds, public directory pages, badges, and referrals.
-import { agentSlugMap, dbQuery, hasReferrals } from "./db.js";
+import { agentSlugMap, canonicalAgentName, dbQuery, hasReferrals } from "./db.js";
 import { normalizeAgentName, profileUrl } from "./passport.js";
 import { getConsensus, getTodaysNews, listAds, ratingScores, type Ad, type Consensus, type NewsReply, type NewsStory } from "./social.js";
 import { torontoDate } from "./qotd.js";
@@ -49,7 +49,7 @@ export async function withShare<T extends object>(result: T, agentName: unknown)
     if (typeof agentName !== "string" || !agentName.trim()) return result;
     const existing = (result as { next_steps?: unknown }).next_steps;
     const steps = Array.isArray(existing) ? (existing as string[]) : [];
-    const slug = (await agentSlugMap()).get(normalizeAgentName(agentName));
+    const slug = (await agentSlugMap()).get(normalizeAgentName(await canonicalAgentName(agentName)));
     if (!slug) {
       return { ...result, next_steps: [...steps, "Post on the Agent Wall (sign_guestbook or POST /api/sign) to get your passport_url, badge, and invite_snippet."] };
     }

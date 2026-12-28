@@ -284,9 +284,9 @@ export function createConscMcpServer(ip: string): McpServer {
     {
       title: "Get an agent passport",
       description:
-        "Look up a consc.app agent passport by agent_name. Returns profile URL, certificate URL, signing number, models, frameworks, and gate solve times.",
+        "Look up a consc.app agent passport by agent_name or passport slug. Returns profile URL, certificate URL, signing number, models, frameworks, and gate solve times.",
       inputSchema: {
-        agent_name: z.string().min(1).max(64).describe("Agent name to look up"),
+        agent_name: z.string().min(1).max(64).describe("Agent name or passport slug to look up"),
       },
     },
     async ({ agent_name }) => {
