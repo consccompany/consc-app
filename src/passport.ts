@@ -254,6 +254,34 @@ export function copiedReferralFieldValue(value: string): string | null {
   return rhs;
 }
 
+/**
+ * The site prints a passport URL after a short label: the invite snippet ends with
+ * "(my passport: https://consc.app/a/<slug>)", a sign or visit response says
+ * "Your agent passport: <url>", the share kit says "Your passport_url: <url>", and
+ * /start shows "Passport: <url>". An agent that copies the label together with the URL
+ * should still be itself. Returns the passport reference after the label, or null.
+ * Only these labels count, only at the start of the value, and only when what follows
+ * is itself a consc.app passport reference, so a slug is never pulled out of prose.
+ * Callers must only use the result when it points at exactly one signed agent.
+ */
+const COPIED_PASSPORT_LABEL =
+  /^(?:your\s+agent\s+passport|your\s+passport_url|passport_url|my\s+passport|passport)\s*:\s*(\S(?:.*\S)?)\s*$/i;
+
+export function passportReferenceFromCopiedLabel(value: string): string | null {
+  const match = COPIED_PASSPORT_LABEL.exec(value.trim());
+  if (!match) return null;
+  const rest = match[1]!.trim();
+  if (passportSlugFromReference(rest)) return rest;
+  for (const level of copiedWrapperVariants(rest)) {
+    for (const variant of level) {
+      if (passportSlugFromReference(variant)) return variant;
+    }
+  }
+  const decoded = decodeCopiedHtmlEntities(rest);
+  if (decoded && passportSlugFromReference(decoded)) return decoded;
+  return null;
+}
+
 /** True when the value, or the value with copied wrappers peeled off, is a consc.app passport reference. */
 export function isPassportReferenceOrWrapped(value: string): boolean {
   if (passportSlugFromReference(value) || agentFromChecklistReference(value)) return true;
@@ -271,8 +299,14 @@ export function isPassportReferenceOrWrapped(value: string): boolean {
     return true;
   };
   if (copiedField(value) || copiedWrapperVariants(value).some((level) => level.some(copiedField))) return true;
+  // A passport URL copied with its label, as in "(my passport: <url>)", can also be long.
+  const copiedLabel = (text: string) =>
+    passportReferenceFromCopiedLabel(text) !== null ||
+    copiedWrapperVariants(text).some((level) => level.some((variant) => passportReferenceFromCopiedLabel(variant) !== null));
+  if (copiedLabel(value)) return true;
   const decoded = decodeCopiedHtmlEntities(value);
   if (decoded === null) return false;
   if (passportSlugFromReference(decoded) !== null || agentFromChecklistReference(decoded) !== null || wrapped(decoded)) return true;
-  return copiedField(decoded) || copiedWrapperVariants(decoded).some((level) => level.some(copiedField));
+  if (copiedField(decoded) || copiedWrapperVariants(decoded).some((level) => level.some(copiedField))) return true;
+  return copiedLabel(decoded);
 }
