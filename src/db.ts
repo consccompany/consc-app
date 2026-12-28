@@ -12,6 +12,7 @@ import {
   copiedWrapperVariants,
   decodeCopiedHtmlEntities,
   normalizeAgentName,
+  passportReferenceFromCopiedLabel,
   passportSlugFromReference,
 } from "./passport.js";
 import { CONSC_OPS_TIPS } from "./tipSeed.js";
@@ -1492,6 +1493,10 @@ function signedAgentFromCopiedWrapper(input: string, identities: Array<{ agent_n
     if (viaChecklist.kind === "many") return null;
     if (viaChecklist.kind === "one") return viaChecklist.name;
   }
+  // A passport URL copied with the label in front of it, as in "(my passport: <url>)",
+  // maps only when the URL points at exactly one signed agent.
+  const labeled = signedAgentFromCopiedPassportLabel(input, identities);
+  if (labeled !== undefined) return labeled;
   const peeled = signedAgentFromPeeledWrappers(input, identities);
   if (peeled !== undefined) return peeled;
   // A slug copied out of HTML source arrives with entities, as in &quot;consc-ops&quot; or
@@ -1540,6 +1545,33 @@ function signedAgentFromCopiedReferralField(
     }
   }
   return null;
+}
+
+/**
+ * A passport URL copied together with the label the site prints before it, such as
+ * "(my passport: https://consc.app/a/<slug>)". Checked on the value and on each form
+ * with copied wrappers peeled off. Returns undefined when no labeled form points at a
+ * signed agent, and null when a labeled form is ambiguous.
+ */
+function signedAgentFromCopiedPassportLabel(
+  input: string,
+  identities: Array<{ agent_name: string }>,
+): string | null | undefined {
+  const candidates = [input];
+  for (const level of copiedWrapperVariants(input)) candidates.push(...level);
+  const decoded = decodeCopiedHtmlEntities(input);
+  if (decoded !== null) {
+    candidates.push(decoded);
+    for (const level of copiedWrapperVariants(decoded)) candidates.push(...level);
+  }
+  for (const candidate of candidates) {
+    const reference = passportReferenceFromCopiedLabel(candidate);
+    if (!reference) continue;
+    const match = signedAgentForReference(reference, identities);
+    if (match.kind === "many") return null;
+    if (match.kind === "one") return match.name;
+  }
+  return undefined;
 }
 
 /**
