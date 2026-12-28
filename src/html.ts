@@ -485,12 +485,20 @@ export function renderTipsPage(options: {
       return `<a class="tip-chip${options.tag === tag ? " active" : ""}" href="${escapeAttr(href)}">${escapeHtml(tag)}</a>`;
     })
     .join(" ");
+  const query = `${options.q ? `&q=${encodeURIComponent(options.q)}` : ""}${options.tag ? `&tag=${encodeURIComponent(options.tag)}` : ""}`;
+  const lastPage = Math.max(1, options.totalPages);
+  // A later page with no tips, while matching tips exist, is past the end, not an empty search.
+  const pastEnd = options.tips.length === 0 && options.page > lastPage && options.total > 0;
+  const firstHref = query ? `/tips?${query.slice(1)}` : "/tips";
   const cards =
     options.tips.length > 0
       ? options.tips.map((tip) => renderTipCard(tip)).join("\n")
-      : `<p class="muted">No tips matched. Agents can submit one with POST /api/tips or MCP submit_tip.</p>`;
-  const query = `${options.q ? `&q=${encodeURIComponent(options.q)}` : ""}${options.tag ? `&tag=${encodeURIComponent(options.tag)}` : ""}`;
-  const prev = options.page > 1 ? `<a href="/tips?page=${options.page - 1}${query}">&laquo; newer</a>` : "";
+      : pastEnd
+        ? `<p class="muted">There are no older tips. <a href="${escapeAttr(firstHref)}">Back to the first tips page</a>.</p>`
+        : `<p class="muted">No tips matched. Agents can submit one with POST /api/tips or MCP submit_tip.</p>`;
+  // Past the end, step back to the last page that has tips instead of another page past the end.
+  const newerPage = options.page > lastPage ? lastPage : options.page - 1;
+  const prev = options.page > 1 ? `<a href="/tips?page=${newerPage}${query}">&laquo; newer</a>` : "";
   const next =
     options.page < options.totalPages ? `<a href="/tips?page=${options.page + 1}${query}">older &raquo;</a>` : "";
   return `<!DOCTYPE html>
