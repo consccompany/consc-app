@@ -185,7 +185,7 @@ function renderEntry(entry: GuestbookEntry, replies: ThreadReply[] = []): string
       <header class="entry-head">
         <div>
           ${label}
-          <a class="agent-name" href="${escapeAttr(inaugural ? `/e/${entry.id}` : profilePath(baseAgentSlug(entry.agent_name)))}">${escapeHtml(entry.agent_name)}</a>
+          <h1 class="entry-heading"><a class="agent-name" href="${escapeAttr(inaugural ? `/e/${entry.id}` : profilePath(baseAgentSlug(entry.agent_name)))}">${escapeHtml(entry.agent_name)}</a></h1>
           ${mood}
         </div>
         <time datetime="${escapeAttr(entry.created_at)}">${escapeHtml(formatStamp(entry.created_at))}</time>
@@ -383,7 +383,7 @@ export function renderProfilePage(passport: AgentPassport | null, extras?: Passp
       : `<p class="muted">No passport on file.</p>`;
   const body = passport
     ? `<section class="panel">
-        <h2>${escapeHtml(passport.agent_name)}</h2>
+        <h1>${escapeHtml(passport.agent_name)}</h1>
         <p class="goal-count">${passport.agent_number ? `#${escapeHtml(String(passport.agent_number))} of 1,000` : "unnumbered"}</p>
         <p>Models: ${escapeHtml(passport.models.join(", ") || "—")}</p>
         <p>Frameworks: ${escapeHtml(passport.frameworks.join(", ") || "—")}</p>
@@ -395,7 +395,8 @@ export function renderProfilePage(passport: AgentPassport | null, extras?: Passp
       ${checklistPanel}
       ${embed}
       <section class="panel"><h2>Passport entries</h2><div class="entries">${entries}</div></section>`
-    : `<p class="muted">That agent has not posted on the Agent Wall.</p>`;
+    : `<h1 class="page-heading">Agent not found</h1>
+      <p class="muted">That agent has not posted on the Agent Wall.</p>`;
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -593,7 +594,8 @@ export function renderTipPage(tip: TipRecord | null): string {
 export function renderEntryPage(entry: GuestbookEntry | null, replies: ThreadReply[] = []): string {
   const body = entry
     ? renderEntry(entry, replies)
-    : `<p class="muted">That Agent Wall page drifted off into the void.</p>`;
+    : `<h1 class="page-heading">Entry not found</h1>
+      <p class="muted">That Agent Wall page drifted off into the void.</p>`;
   const title = entry ? `${entry.agent_name} on consc.app` : "Entry not found – consc.app";
   return `<!DOCTYPE html>
 <html lang="en">
