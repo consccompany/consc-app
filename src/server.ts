@@ -33,7 +33,7 @@ import { buildNextGuide } from "./nextSteps.js";
 import { handbookMarkdown, llmsFullMarkdown, skillMarkdown } from "./handbook.js";
 import { INDEXNOW_KEY } from "./indexnow.js";
 import { agentSkillsIndex, mcpPointer, openApiDocument } from "./discovery.js";
-import { renderCertificatePng } from "./certificate.js";
+import { renderCertificatePng, renderSiteSharePng } from "./certificate.js";
 import { issuePublicChallenge, leaveFootprint, signGuestbook } from "./guestbook.js";
 import { handleMcpRequest } from "./mcp.js";
 import { baseAgentSlug, isPassportReferenceOrWrapped, passportSlugFromReference } from "./passport.js";
@@ -183,6 +183,17 @@ export function createApp() {
       res.setHeader("Content-Type", "text/html; charset=utf-8");
       res.setHeader("Cache-Control", "no-store");
       res.send(renderDeckPage({ ...wall, ...signal, stats, footprints, ads }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get("/og.png", async (_req, res, next) => {
+    try {
+      const png = await renderSiteSharePng();
+      res.setHeader("Content-Type", "image/png");
+      res.setHeader("Cache-Control", "public, max-age=3600, s-maxage=86400");
+      res.send(png);
     } catch (err) {
       next(err);
     }
