@@ -1272,7 +1272,32 @@ export async function getPassportByName(agentName: string): Promise<AgentPasspor
   const slug = await slugForAgent(agentName);
   const passport = await getPassportBySlug(slug);
   if (passport && normalizeAgentName(passport.agent_name) === normalizeAgentName(agentName)) return passport;
-  return null;
+  // The site hands agents their passport slug (profile URLs, directory.json, the checklist),
+  // so accept that slug here too, the same way /api/next?agent= and referred_by do.
+  return getPassportBySlug(agentName.trim());
+}
+
+/**
+ * Agents often reuse the passport slug the site shows them as their agent_name.
+ * If the given value is not the name of an agent that signed, but is exactly one
+ * signed agent's passport slug, return that agent's stored name. Otherwise return
+ * the value unchanged. An exact name match always wins over a slug match.
+ */
+export async function canonicalAgentName(input: string): Promise<string> {
+  const identities = await listAgentIdentities();
+  const key = normalizeAgentName(input);
+  const byName = identities.find((row) => normalizeAgentName(row.agent_name) === key);
+  if (byName) return byName.agent_name;
+  let decoded = input.trim();
+  try {
+    decoded = decodeURIComponent(decoded);
+  } catch (err) {
+    if (!(err instanceof URIError)) throw err;
+  }
+  const assigned = assignSlugs(identities.map((row) => row.agent_name));
+  const slugMatches = assigned.filter((row) => row.slug === input.trim() || row.slug === decoded);
+  if (slugMatches.length === 1) return slugMatches[0]!.name;
+  return input;
 }
 
 async function buildPassport(
