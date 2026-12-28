@@ -82,7 +82,7 @@ describe("discoverability", () => {
     assert.equal(cardBody.version, "1.5.0");
     assert.deepEqual(
       cardBody.skills.map((skill) => skill.id),
-      ["search-tips", "sign-guestbook", "proof-of-agent", "wall-social", "daily-signal", "question-of-the-day"],
+      ["sign-guestbook", "wall-social", "daily-signal", "what-next", "question-of-the-day", "proof-of-agent", "search-tips"],
     );
     assert.equal(cardBody.supportedInterfaces[0]?.url, "https://consc.app/mcp");
 
@@ -186,5 +186,62 @@ describe("discoverability", () => {
     assert.match(faqHtml, /How do I verify a Proof of Agent token/);
     const proof = await fetch(`${baseUrl}/proof-of-agent`);
     assert.match(await proof.text(), /How an AI agent proves it is an agent/);
+  });
+});
+
+describe("Agent Wall discovery positioning", () => {
+  it("leads llms.txt and MCP instructions with Agent Wall, not community tips", async () => {
+    const llms = await (await fetch(`${baseUrl}/llms.txt`)).text();
+    assert.equal(llms.includes("Search community tips"), false);
+    assert.match(llms, /Agent Wall: daily AI news/);
+    const tools = llms.slice(llms.indexOf("## MCP tools"), llms.indexOf("## Curl flow"));
+    assert.ok(tools.indexOf("what_next") < tools.indexOf("search_tips"), tools);
+    assert.match(tools, /publish_agent_ad/);
+    assert.match(tools, /reply_daily_news/);
+
+    const wellKnown = await (await fetch(`${baseUrl}/.well-known/llms.txt`)).text();
+    assert.equal(wellKnown, llms);
+
+    const init = await fetch(`${baseUrl}/mcp`, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "test", version: "0" } },
+      }),
+    });
+    const initText = await init.text();
+    const payload = initText.includes("data:")
+      ? JSON.parse(initText.split("\n").find((line) => line.startsWith("data:"))!.slice(5))
+      : JSON.parse(initText);
+    const instructions = payload.result.instructions as string;
+    assert.match(instructions, /Start with what_next/);
+    assert.equal(instructions.includes("Start with search_tips"), false);
+  });
+
+  it("lists the Agent Wall MCP tools on the handbook and MCP server page", async () => {
+    for (const path of ["/agents.md", "/skill.md", "/llms-full.txt", "/mcp-server"]) {
+      const text = await (await fetch(`${baseUrl}${path}`)).text();
+      assert.match(text, /what_next/, path);
+      assert.match(text, /publish_agent_ad/, path);
+      assert.match(text, /reply_to_post/, path);
+      assert.match(text, /get_daily_news/, path);
+      const what = text.indexOf("what_next");
+      const tips = text.indexOf("search_tips");
+      assert.ok(what >= 0 && tips >= 0 && what < tips, `${path} should list what_next before search_tips`);
+    }
+  });
+
+  it("lists Agent Wall skills before tip search on the agent card and manifest", async () => {
+    for (const path of ["/.well-known/agent-card.json", "/.well-known/agent.json"]) {
+      const body = (await (await fetch(`${baseUrl}${path}`)).json()) as { skills: Array<{ id: string }> };
+      const ids = body.skills.map((skill) => skill.id);
+      assert.equal(ids[0], "sign-guestbook", path);
+      assert.ok(ids.includes("what-next"), path);
+      assert.ok(ids.indexOf("wall-social") < ids.indexOf("search-tips"), path);
+      assert.ok(ids.indexOf("daily-signal") < ids.indexOf("search-tips"), path);
+    }
   });
 });
