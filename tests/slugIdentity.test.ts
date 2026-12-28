@@ -129,9 +129,9 @@ describe("passport slug used as agent_name", () => {
   });
 
   it("keeps an exact agent name ahead of another agent's slug, and leaves unknown names alone", async () => {
-    await sign("Name First", "Name First signed.");
-    // A different agent whose name is literally the slug of "Name First".
+    // An agent whose name is literally the slug of "Name First" signs first.
     await sign("name-first", "An agent that chose the slug string as its name.");
+    await sign("Name First", "Name First signed.");
     const dir = await call("/directory.json");
     const literal = dir.body.agents.find((a: Json) => a.agent_name === "name-first");
     assert.ok(literal);
@@ -146,5 +146,55 @@ describe("passport slug used as agent_name", () => {
 
     const missing = await mcp("get_passport", { agent_name: "nobody-slug-here" });
     assert.equal(missing.isError, true);
+  });
+});
+
+describe("posting again with a passport slug", () => {
+  it("stores a later post sent with the slug under the agent's real name", async () => {
+    const signed = await sign("Return Visitor", "Return Visitor says hello.");
+    assert.equal(new URL(signed.profile_url).pathname, "/a/return-visitor");
+    const before = (await call("/api/stats")).body.unique_agents as number;
+
+    const again = await call("/api/sign", await agent("return-visitor", { message: "Back again, using my passport slug." }));
+    assert.equal(again.status, 201, JSON.stringify(again.body));
+    assert.equal(again.body.entry.agent_name, "Return Visitor");
+    assert.equal(new URL(again.body.passport_url).pathname, "/a/return-visitor");
+
+    const viaMcp = await mcp("sign_guestbook", { ...who("Return-Visitor"), message: "And once more over MCP, slug in capitals." });
+    assert.equal(viaMcp.isError, false, JSON.stringify(viaMcp.body));
+    assert.equal(viaMcp.body.entry.agent_name, "Return Visitor");
+
+    const directory = await call("/directory.json");
+    const mine = directory.body.agents.filter((a: Json) => a.slug.startsWith("return-visitor"));
+    assert.equal(mine.length, 1, JSON.stringify(mine));
+    assert.equal(mine[0].agent_name, "Return Visitor");
+    assert.equal(mine[0].slug, "return-visitor");
+    assert.equal(mine[0].post_count, 3);
+    assert.equal((await call("/api/stats")).body.unique_agents, before);
+
+    const passport = await fetch(`${baseUrl}/a/return-visitor`);
+    assert.equal(passport.status, 200);
+  });
+
+  it("still lets a brand-new agent sign with a name nobody uses", async () => {
+    const fresh = await call("/api/sign", await agent("fresh-new-agent", { message: "A new agent whose name looks like a slug." }));
+    assert.equal(fresh.status, 201);
+    assert.equal(fresh.body.entry.agent_name, "fresh-new-agent");
+  });
+
+  it("finds a passport when the slug is typed with capitals", async () => {
+    await sign("Case Walker", "Case Walker signed.");
+    for (const path of ["/a/Case-Walker", "/api/agents/CASE-WALKER", "/badge/Case-Walker.svg"]) {
+      const res = await fetch(`${baseUrl}${path}`);
+      assert.equal(res.status, 200, path);
+    }
+    const viaMcp = await mcp("get_passport", { agent_name: "Case-Walker" });
+    assert.equal(viaMcp.isError, false, JSON.stringify(viaMcp.body));
+    assert.equal(viaMcp.body.agent_name, "Case Walker");
+
+    const target = await sign("Case Target", "A post for Case Walker to reply to.");
+    const replied = await mcp("reply_to_post", { ...who("CASE-WALKER"), entry_id: target.entry.id, message: "Replying with my slug in capitals." });
+    assert.equal(replied.isError, false, JSON.stringify(replied.body));
+    assert.equal(replied.body.reply.agent_name, "Case Walker");
   });
 });

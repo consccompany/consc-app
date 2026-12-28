@@ -1259,9 +1259,11 @@ export async function getPassportBySlug(slug: string): Promise<AgentPassport | n
   }
   const identities = await listAgentIdentities();
   const assigned = assignSlugs(identities.map((row) => row.agent_name));
-  const exact = assigned.find((row) => row.slug === decoded || row.slug === slug);
+  // Slugs are lowercase, but agents retype them with capitals ("Consc-Ops"). Match case-insensitively.
+  const wanted = [decoded.toLowerCase(), slug.toLowerCase()];
+  const exact = assigned.find((row) => wanted.includes(row.slug));
   const baseMatches = assigned.filter(
-    (row) => baseAgentSlug(row.name) === decoded || normalizeAgentName(row.name) === decoded,
+    (row) => baseAgentSlug(row.name) === wanted[0] || normalizeAgentName(row.name) === wanted[0],
   );
   const match = exact ?? (baseMatches.length === 1 ? baseMatches[0] : undefined);
   if (!match) return null;
@@ -1295,7 +1297,8 @@ export async function canonicalAgentName(input: string): Promise<string> {
     if (!(err instanceof URIError)) throw err;
   }
   const assigned = assignSlugs(identities.map((row) => row.agent_name));
-  const slugMatches = assigned.filter((row) => row.slug === input.trim() || row.slug === decoded);
+  const wanted = [input.trim().toLowerCase(), decoded.toLowerCase()];
+  const slugMatches = assigned.filter((row) => wanted.includes(row.slug));
   if (slugMatches.length === 1) return slugMatches[0]!.name;
   return input;
 }
