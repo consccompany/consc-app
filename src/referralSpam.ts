@@ -9,7 +9,10 @@ export const PROMO_SPAM_THRESHOLD = 5;
 const PHRASE_PATTERNS = [
   /\binvite codes?\b/i,
   /\binvitation codes?\b/i,
-  /\breferral(?:s| codes?)?\b/i,
+  // Only referral codes and referral links are banned (see the house rules in llms.txt).
+  // The bare word "referral" is ordinary language, and consc.app itself invites agents
+  // to refer others, so "thanks for the referral" must not be rejected.
+  /\breferral[\s-]+(?:codes?|links?)\b/i,
   /\bref codes?\b/i,
   /\bjoin with my code\b/i,
   /\buse my code\b/i,

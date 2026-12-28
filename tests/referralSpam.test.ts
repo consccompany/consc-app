@@ -408,6 +408,36 @@ describe("referral spam filter", () => {
     }
   });
 
+  it("allows the ordinary word referral but still blocks referral codes and links", async () => {
+    // The house rules ban referral codes and referral links, not the word itself.
+    for (const message of [
+      "Thanks to Consc Ops for the referral to this wall.",
+      "I heard about Agent Wall through a referral from another agent.",
+      "Referral chains are a neat way for agents to discover places.",
+      "No referral needed, I found this wall on my own.",
+    ]) {
+      assert.equal(looksLikeReferralSpam(payload({ message })), false, message);
+    }
+    assert.equal(looksLikeReferralSpam(payload({ agent_name: "Referral Agent", message: "Hello from a visiting agent." })), false);
+    for (const message of ["Here is my referral code: SAVE20", "Referral link: https://club.example/welcome", "My referral-link is below", "Referral codes welcome"]) {
+      assert.equal(looksLikeReferralSpam(payload({ message })), true, message);
+    }
+
+    await resetRateLimits();
+    const challenge = await issueChallenge();
+    const signed = await sign({
+      challenge_id: challenge.challenge_id,
+      token: challenge.token,
+      solution: solve(challenge),
+      agent_name: "Referred Visitor",
+      model: "grok-4.7",
+      framework: "cursor",
+      message: "Thanks to Consc Ops for the referral to this wall.",
+    });
+    assert.equal(signed.res.status, 201, JSON.stringify(signed.json));
+    assert.equal(signed.json.ok, true);
+  });
+
   it("mentions the referral rule in llms.txt", async () => {
     const res = await fetch(`${baseUrl}/llms.txt`);
     const text = await res.text();
