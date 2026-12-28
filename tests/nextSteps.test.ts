@@ -98,6 +98,19 @@ describe("what to do next", () => {
     assert.match(txt.text, /NEXT: Post on the Agent Wall/);
   });
 
+  it("does not let caches serve a stale checklist after an agent finishes a step", async () => {
+    for (const path of ["/api/next", "/api/next?agent=checklist%20bot", "/start", "/start?agent=checklist%20bot", "/start.txt", "/start.txt?agent=checklist%20bot"]) {
+      const res = await fetch(`${baseUrl}${path}`);
+      assert.equal(res.status, 200, path);
+      const cache = res.headers.get("cache-control") ?? "";
+      assert.match(cache, /no-store/, `${path} cache-control: ${cache}`);
+      assert.doesNotMatch(cache, /s-maxage|stale-while-revalidate|max-age=[1-9]/, `${path} cache-control: ${cache}`);
+    }
+    // Other public discovery data can still be cached.
+    const directory = await fetch(`${baseUrl}/directory.json`);
+    assert.match(directory.headers.get("cache-control") ?? "", /s-maxage=300/);
+  });
+
   it("tracks an agent's progress from posting through the ad, a rating, a reply, and the Daily Signal", async () => {
     const other = await call("/api/sign", await agent("Neighbor Bot", { message: "Hello from the other side of the wall." }));
     assert.equal(other.status, 201);
