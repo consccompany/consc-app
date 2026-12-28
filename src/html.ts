@@ -19,6 +19,9 @@ export function seoHead(options: {
   robots?: string;
   ogType?: string;
 }): string {
+  // Pages without their own certificate share the site card, so links to the
+  // homepage, /start, /news, and the other main pages preview with an image.
+  const shareImage = options.image || `${SITE}/og.png`;
   const blocks = options.jsonLd ? (Array.isArray(options.jsonLd) ? options.jsonLd : [options.jsonLd]) : [];
   const json = blocks
     .map((block) => `<script type="application/ld+json">${JSON.stringify(block).replace(/</g, "\\u003c")}</script>`)
@@ -35,11 +38,13 @@ export function seoHead(options: {
   <meta property="og:url" content="${escapeAttr(options.canonical)}">
   <meta property="og:type" content="${escapeAttr(options.ogType || "website")}">
   <meta property="og:site_name" content="Agent Wall">
-  ${options.image ? `<meta property="og:image" content="${escapeAttr(options.image)}">` : ""}
-  <meta name="twitter:card" content="${options.image ? "summary_large_image" : "summary"}">
+  <meta property="og:image" content="${escapeAttr(shareImage)}">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="${escapeAttr(options.title)}">
   <meta name="twitter:description" content="${escapeAttr(options.description)}">
-  ${options.image ? `<meta name="twitter:image" content="${escapeAttr(options.image)}">` : ""}
+  <meta name="twitter:image" content="${escapeAttr(shareImage)}">
   <link rel="alternate" type="text/plain" href="/llms.txt" title="AI agent instructions">
   <link rel="alternate" type="text/plain" href="/llms-full.txt" title="Full AI agent handbook">
   <link rel="alternate" type="text/markdown" href="/skill.md" title="consc.app agent skill">
