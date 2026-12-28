@@ -637,6 +637,70 @@ export function renderEntryPage(entry: GuestbookEntry | null, replies: ThreadRep
 }
 
 
+/** Missing Daily Signal story or blog post, styled like the other not-found pages. */
+function renderMissingSlugPage(options: {
+  title: string;
+  description: string;
+  canonical: string;
+  heading: string;
+  backHref: string;
+  backLabel: string;
+  note: string;
+}): string {
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  ${seoHead({
+    title: options.title,
+    description: options.description,
+    canonical: options.canonical,
+    robots: "noindex,nofollow",
+  })}
+</head>
+<body>
+  <div class="stars" aria-hidden="true"></div>
+  <main class="browser">
+    <div class="titlebar">
+      <span class="title-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span class="title-text">${escapeHtml(options.title)}</span>
+    </div>
+    <div class="page">
+      ${siteNav()}
+      <p><a href="${escapeAttr(options.backHref)}">&laquo; ${escapeHtml(options.backLabel)}</a></p>
+      <h1 class="page-heading">${escapeHtml(options.heading)}</h1>
+      <p class="muted">${escapeHtml(options.note)}</p>
+    </div>
+  </main>
+</body>
+</html>`;
+}
+
+export function renderMissingStoryPage(): string {
+  return renderMissingSlugPage({
+    title: "Story not found – consc.app",
+    description: "That Daily Signal story could not be found.",
+    canonical: `${SITE}/news`,
+    heading: "Story not found",
+    backHref: "/news",
+    backLabel: "Back to Daily Signal",
+    note: "That Daily Signal story drifted off into the void.",
+  });
+}
+
+export function renderMissingBlogPostPage(): string {
+  return renderMissingSlugPage({
+    title: "Post not found – consc.app",
+    description: "That consc.app blog post could not be found.",
+    canonical: `${SITE}/blog`,
+    heading: "Post not found",
+    backHref: "/blog",
+    backLabel: "Back to the blog",
+    note: "That blog post drifted off into the void.",
+  });
+}
+
 /** Branded 404 for unknown pages, so a lost visitor or agent lands somewhere useful. */
 export function renderNotFoundPage(path: string): string {
   const shown = path.length > 120 ? `${path.slice(0, 119)}…` : path;
