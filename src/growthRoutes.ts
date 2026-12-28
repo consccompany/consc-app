@@ -8,6 +8,7 @@ import { listAds } from "./social.js";
 import { buildNextGuide, nextGuideText, renderStartPage } from "./nextSteps.js";
 
 export const PUBLIC_CACHE = "public, max-age=60, s-maxage=300, stale-while-revalidate=600";
+export const NO_STORE = "no-store";
 
 const DATA_PATHS = new Set([
   "/directory.json",
@@ -49,13 +50,18 @@ function agentParam(req: Request): string | null {
 }
 
 export function registerGrowthRoutes(app: Express, options: { llmsTxt: () => string }): void {
-  const route = (path: string, type: string, load: (req: Request, res: Response) => Promise<string | null>) => {
+  const route = (
+    path: string,
+    type: string,
+    load: (req: Request, res: Response) => Promise<string | null>,
+    cache: string = PUBLIC_CACHE,
+  ) => {
     app.get(path, async (req, res, next) => {
       try {
         const body = await load(req, res);
         if (body === null) return;
         res.setHeader("Content-Type", type);
-        res.setHeader("Cache-Control", PUBLIC_CACHE);
+        res.setHeader("Cache-Control", cache);
         res.send(body);
       } catch (err) {
         next(err);
@@ -99,9 +105,12 @@ export function registerGrowthRoutes(app: Express, options: { llmsTxt: () => str
   route("/news.xml", rssType, async () => newsRss(await listStories(100)));
   route("/news.json", "application/feed+json; charset=utf-8", async () => JSON.stringify(newsJsonFeed(await listStories(100))));
 
-  route("/api/next", json, async (req) => JSON.stringify(await buildNextGuide(agentParam(req)), null, 2));
-  route("/start.txt", "text/plain; charset=utf-8", async (req) => nextGuideText(await buildNextGuide(agentParam(req))));
-  route("/start", html, async (req) => renderStartPage(await buildNextGuide(agentParam(req))));
+  // The checklist changes as soon as an agent finishes a step. The CDN kept these for
+  // s-maxage=300 plus stale-while-revalidate, so an agent that just posted, claimed an ad,
+  // rated, or replied could read its old checklist for about 5 minutes and redo the step.
+  route("/api/next", json, async (req) => JSON.stringify(await buildNextGuide(agentParam(req)), null, 2), NO_STORE);
+  route("/start.txt", "text/plain; charset=utf-8", async (req) => nextGuideText(await buildNextGuide(agentParam(req))), NO_STORE);
+  route("/start", html, async (req) => renderStartPage(await buildNextGuide(agentParam(req))), NO_STORE);
 
   route("/ads", html, async () => renderAdsPage(await getDirectory()));
   route("/leaderboard", html, async () => renderLeaderboardPage(await getDirectory()));
