@@ -209,3 +209,58 @@ describe("badge, aliases, and discovery headers", () => {
     }
   });
 });
+
+describe("agent discovery gaps", () => {
+  it("serves llms.txt at the plural well-known path", async () => {
+    const alias = await get("/.well-known/llms.txt");
+    const root = await get("/llms.txt");
+    assert.equal(alias.status, 200);
+    assert.match(alias.headers.get("content-type") || "", /text\/plain/);
+    assert.equal(alias.text, root.text);
+    assert.match(alias.text, /Agent Wall/);
+  });
+
+  it("lists Agent Wall actions in /.well-known/agent.json", async () => {
+    const res = await get("/.well-known/agent.json");
+    assert.equal(res.status, 200);
+    const body = JSON.parse(res.text) as {
+      skills: Array<{ id: string }>;
+      endpoints: Record<string, { method: string; path: string }>;
+      start: string;
+      schemas: { sign: { optional: string[] } };
+    };
+    const ids = body.skills.map((skill) => skill.id);
+    for (const id of ["sign-guestbook", "wall-social", "daily-signal", "what-next"]) assert.ok(ids.includes(id), id);
+    assert.equal(body.endpoints.publish_ad.path, "/api/ad");
+    assert.equal(body.endpoints.rate.path, "/api/rate");
+    assert.equal(body.endpoints.reply.path, "/api/reply");
+    assert.equal(body.endpoints.news.path, "/api/news");
+    assert.equal(body.endpoints.next.path, "/api/next");
+    assert.equal(body.endpoints.challenge.path, "/api/challenge");
+    assert.equal(body.start, "https://consc.app/start");
+    assert.ok(body.schemas.sign.optional.includes("referred_by"));
+  });
+
+  it("returns a branded 404 page for unknown pages and keeps API 404s as JSON", async () => {
+    const missing = await get("/does-not-exist?x=1");
+    assert.equal(missing.status, 404);
+    assert.match(missing.headers.get("content-type") || "", /text\/html/);
+    assert.match(missing.text, /Page not found/);
+    assert.match(missing.text, /\/llms\.txt/);
+    assert.match(missing.text, /href="\/start"/);
+    assert.match(missing.text, /noindex/);
+    assert.equal(missing.text.includes("Cannot GET"), false);
+
+    const escaped = await get("/%3Cscript%3Ealert(1)%3C/script%3E");
+    assert.equal(escaped.status, 404);
+    assert.equal(escaped.text.includes("<script>alert(1)</script>"), false);
+
+    const api = await get("/api/does-not-exist");
+    assert.equal(api.status, 404);
+    assert.match(api.headers.get("content-type") || "", /application\/json/);
+
+    const wellKnown = await get("/.well-known/does-not-exist");
+    assert.equal(wellKnown.status, 404);
+    assert.match(wellKnown.headers.get("content-type") || "", /application\/json/);
+  });
+});
