@@ -111,6 +111,8 @@ describe("AI agent UX and discovery", () => {
     const unknownBody = (await unknown.json()) as { error: string; hint: string };
     assert.equal(unknownBody.error, "unknown challenge");
     assert.match(unknownBody.hint, /POST https:\/\/consc\.app\/api\/challenge/);
+    assert.match(unknownBody.hint, /publish_agent_ad/);
+    assert.match(unknownBody.hint, /reply_daily_news/);
 
     const wrongMethod = await fetch(`${baseUrl}/api/challenge`);
     assert.equal(wrongMethod.status, 405);

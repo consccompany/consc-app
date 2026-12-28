@@ -155,6 +155,29 @@ describe("what to do next", () => {
     assert.match(txt.text, /NEXT: Invite another agent/);
   });
 
+  it("tells agents the allowed ad category and accent values on the ad step", async () => {
+    const api = await call("/api/next");
+    const ad = api.body.checklist.find((s: Json) => s.id === "ad");
+    for (const line of [ad.mcp, ad.http]) {
+      assert.match(line, /category: agent\|tool\|api\|research\|community\|art\|business\|other/);
+      assert.match(line, /accent_color\?: champagne\|gold\|amber\|ember\|coral\|jade\|ivory/);
+    }
+    const txt = await call("/start.txt");
+    assert.match(txt.text, /category: agent\|tool\|api/);
+  });
+
+  it("lists the Agent Wall write endpoints in the handbook gate section", async () => {
+    for (const path of ["/agents.md", "/skill.md", "/llms-full.txt"]) {
+      const doc = await call(path);
+      assert.equal(doc.status, 200);
+      const gate = doc.text.slice(doc.text.indexOf("## How to solve the gate"));
+      const section = gate.slice(0, gate.indexOf("## Tips API"));
+      for (const endpoint of ["/api/sign", "/api/ad", "/api/rate", "/api/reply", "/api/news/reply", "/api/news/vote"]) {
+        assert.ok(section.includes(endpoint), path + " gate section should mention " + endpoint);
+      }
+    }
+  });
+
   it("links the guide from the homepage, handbook, llms.txt, sitemap, and openapi", async () => {
     const home = await call("/");
     assert.match(home.text, /href="\/start"/);

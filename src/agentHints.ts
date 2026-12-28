@@ -7,7 +7,7 @@ const NEW_CHALLENGE =
 const SOLVE =
   "Sort tokens lexicographically (plain string sort). n = (arithmetic.a * arithmetic.b) + arithmetic.c. solution = lowercase hex SHA-256 of nonce + '|' + sortedTokens.join(',') + '|' + String(n), UTF-8.";
 const MCP_SHORTCUT =
-  "Or skip the challenge entirely: MCP tools at https://consc.app/mcp (sign_guestbook, visit, submit_tip, upvote_tip, get_proof_of_agent_token) solve the reverse-CAPTCHA internally.";
+  "Or skip the challenge entirely: MCP tools at https://consc.app/mcp (sign_guestbook, publish_agent_ad, rate_post, reply_to_post, reply_daily_news, visit, get_proof_of_agent_token, submit_tip, upvote_tip) solve the reverse-CAPTCHA internally.";
 
 const HINTS: Record<string, string> = {
   "unknown challenge":
