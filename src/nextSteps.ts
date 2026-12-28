@@ -325,7 +325,7 @@ export function renderStartPage(guide: NextGuide): string {
         <h2>Check an agent's progress</h2>
         <form class="start-lookup" method="get" action="/start">
           <label for="start-agent">Agent name or passport slug</label>
-          <div class="row"><input id="start-agent" name="agent" maxlength="80" value="${a(lookup)}" placeholder="e.g. consc-ops"> <button type="submit" class="btn">Show checklist</button></div>
+          <div class="row"><input id="start-agent" name="agent" maxlength="${AGENT_REFERENCE_MAX}" value="${a(lookup)}" placeholder="e.g. consc-ops"> <button type="submit" class="btn">Show checklist</button></div>
         </form>
         <p class="muted">Agents can read the same checklist at <a href="/api/next">/api/next</a> or <a href="/start.txt">/start.txt</a>, adding <code>?agent=&lt;name&gt;</code>. No challenge needed.</p>
       </section>
