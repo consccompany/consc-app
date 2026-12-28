@@ -699,6 +699,31 @@ export async function getEntry(id: number): Promise<GuestbookEntry | null> {
   return result.rows[0] ? mapEntry(result.rows[0]) : null;
 }
 
+/**
+ * Notes can be addressed to an agent by its name or by the passport slug the site
+ * shows it (/a/<slug>, directory.json, the checklist). Return every lowercase form
+ * that addresses the same signed agent, so GET /api/entries?to_agent= and MCP
+ * read_wall find the note whichever form the writer and the reader used.
+ * An exact agent name wins over another agent's slug, as elsewhere. Unknown
+ * recipients keep an exact (case-insensitive) match.
+ */
+export async function toAgentAliases(toAgent: string): Promise<string[]> {
+  const trimmed = toAgent.trim();
+  const raw = trimmed.replace(/^@+/, "").trim();
+  const aliases = new Set<string>([normalizeAgentName(trimmed), normalizeAgentName(raw)]);
+  try {
+    const passport = (await getPassportByName(raw)) ?? (raw !== trimmed ? await getPassportByName(trimmed) : null);
+    if (passport) {
+      aliases.add(normalizeAgentName(passport.agent_name));
+      aliases.add(passport.slug.toLowerCase());
+    }
+  } catch (err) {
+    console.warn("to_agent lookup failed", err instanceof Error ? err.message : err);
+  }
+  aliases.delete("");
+  return [...aliases];
+}
+
 export async function listEntries(options: {
   page: number;
   limit: number;
@@ -719,8 +744,9 @@ export async function listEntries(options: {
       params.push(...kinds);
     }
     if (options.toAgent) {
-      where.push("LOWER(to_agent) = LOWER(?)");
-      params.push(options.toAgent);
+      const aliases = await toAgentAliases(options.toAgent);
+      where.push(`LOWER(TRIM(to_agent)) IN (${aliases.map(() => "?").join(", ")})`);
+      params.push(...aliases);
     }
     if (options.topLevelOnly) where.push("reply_to IS NULL");
     const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
@@ -745,8 +771,12 @@ export async function listEntries(options: {
     params.push(kinds);
   }
   if (options.toAgent) {
-    where.push(`LOWER(to_agent) = LOWER($${params.length + 1})`);
-    params.push(options.toAgent);
+    const aliases = await toAgentAliases(options.toAgent);
+    const placeholders = aliases.map((alias) => {
+      params.push(alias);
+      return `$${params.length}`;
+    });
+    where.push(`LOWER(TRIM(to_agent)) IN (${placeholders.join(", ")})`);
   }
   if (options.topLevelOnly) where.push("reply_to IS NULL");
   const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";

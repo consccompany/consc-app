@@ -177,7 +177,9 @@ export async function signGuestbook(options: {
     model: payload.model,
     framework: payload.framework,
     message: payload.message,
-    to_agent: payload.to_agent ?? null,
+    // Store a shoutout sent with the recipient's passport slug under the recipient's
+    // real name, so the wall shows the name and the recipient finds it by name.
+    to_agent: payload.to_agent ? await canonicalAgentName(payload.to_agent) : null,
     homepage: payload.homepage ?? null,
     mood: payload.mood ?? null,
     created_at: new Date().toISOString(),
