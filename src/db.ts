@@ -1499,7 +1499,7 @@ function signedAgentFromCopiedWrapper(input: string, identities: Array<{ agent_n
   const labeled = signedAgentFromCopiedPassportLabel(input, identities);
   if (labeled !== undefined) return labeled;
   // A share-kit line or JSON field copied with its label, as in "Your invite_snippet: <sentence>"
-  // or ""next_url": "<checklist url>"", maps only when the value points at exactly one signed agent.
+  // or a JSON "next_url" field, maps only when the value points at exactly one signed agent.
   const share = signedAgentFromCopiedShareLabel(input, identities);
   if (share !== undefined) return share;
   const peeled = signedAgentFromPeeledWrappers(input, identities);
