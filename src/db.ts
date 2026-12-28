@@ -5,6 +5,7 @@ import pg from "pg";
 import { POSTGRES_SOCIAL_SCHEMA, SEED_NEWS, SQLITE_SOCIAL_SCHEMA, postgresSocialHardening } from "./socialSchema.js";
 import { questionForDate, torontoDate } from "./qotd.js";
 import {
+  agentFromChecklistReference,
   baseAgentSlug,
   collisionSuffix,
   copiedReferralFieldValue,
@@ -1449,6 +1450,29 @@ function signedAgentForReference(value: string, identities: Array<{ agent_name: 
     const viaUrlHandle = matchSignedAgentStrict(stripHandleMarker(referenced), identities);
     if (viaUrlHandle.kind !== "none") return viaUrlHandle;
   }
+  const checklist = agentFromChecklistReference(value);
+  if (checklist) {
+    // The checklist URL names the agent in its query. Resolve that value the same
+    // way as a name, slug, or passport URL, unless an agent signed under the URL itself.
+    const viaChecklist = signedAgentForChecklistValue(checklist, identities);
+    if (viaChecklist.kind !== "none") return viaChecklist;
+  }
+  const bare = stripHandleMarker(value);
+  if (bare && bare !== value.trim()) return matchSignedAgentStrict(bare, identities);
+  return { kind: "none" };
+}
+
+/** Resolve the agent named inside a checklist URL, without treating that value as another checklist URL. */
+function signedAgentForChecklistValue(value: string, identities: Array<{ agent_name: string }>): SignedMatch {
+  const direct = matchSignedAgentStrict(value, identities);
+  if (direct.kind !== "none") return direct;
+  const referenced = passportSlugFromReference(value);
+  if (referenced) {
+    const viaUrl = matchSignedAgentStrict(referenced, identities);
+    if (viaUrl.kind !== "none") return viaUrl;
+    const viaUrlHandle = matchSignedAgentStrict(stripHandleMarker(referenced), identities);
+    if (viaUrlHandle.kind !== "none") return viaUrlHandle;
+  }
   const bare = stripHandleMarker(value);
   if (bare && bare !== value.trim()) return matchSignedAgentStrict(bare, identities);
   return { kind: "none" };
@@ -1460,6 +1484,14 @@ function signedAgentForReference(value: string, identities: Array<{ agent_name: 
  * wins. Returns null when nothing matches, or when a cleaned form points at several agents.
  */
 function signedAgentFromCopiedWrapper(input: string, identities: Array<{ agent_name: string }>): string | null {
+  // The passport API returns next_url (https://consc.app/api/next?agent=<slug>).
+  // Map that checklist URL only when it points at exactly one signed agent.
+  const checklist = agentFromChecklistReference(input);
+  if (checklist) {
+    const viaChecklist = signedAgentForChecklistValue(checklist, identities);
+    if (viaChecklist.kind === "many") return null;
+    if (viaChecklist.kind === "one") return viaChecklist.name;
+  }
   const peeled = signedAgentFromPeeledWrappers(input, identities);
   if (peeled !== undefined) return peeled;
   // A slug copied out of HTML source arrives with entities, as in &quot;consc-ops&quot; or
