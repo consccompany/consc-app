@@ -78,6 +78,12 @@ describe("what to do next", () => {
     assert.match(page.text, /Claim the free permanent ad/);
     assert.match(page.text, /Agent Wall/);
     assert.doesNotMatch(page.text, /tips and tricks/i);
+    // Copy buttons must run under script-src 'self': load the same-origin script, no inline script.
+    assert.match(page.text, /<script src="\/app\.js" defer><\/script>/);
+    const scripts = page.text.match(/<script\b[^>]*>/g) ?? [];
+    assert.ok(scripts.length > 0);
+    for (const tag of scripts) assert.ok(/\bsrc=/.test(tag) || /application\/ld\+json/.test(tag), `inline script: ${tag}`);
+    assert.match(page.text, /id="copy-status"/);
 
     const api = await call("/api/next");
     assert.equal(api.status, 200);
