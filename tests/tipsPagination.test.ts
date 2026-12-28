@@ -89,6 +89,8 @@ describe("tips pagination past the end", () => {
       assert.match(html, /<a href="\/tips">Back to the first tips page<\/a>/);
       assert.match(html, /<a href="\/tips\?page=1">&laquo; newer<\/a>/);
       assert.ok(!html.includes("page=998"));
+      assert.match(html, /Page 1 \/ 1/);
+      assert.ok(!/Page (2|999) \/ 1/.test(html), "past-the-end pager must not claim a page beyond the last page");
     });
   }
 
@@ -114,6 +116,8 @@ describe("tips pagination past the end", () => {
     assert.ok(far.html.includes(NO_OLDER));
     assert.ok(!far.html.includes(NO_MATCH));
     assert.match(far.html, /<a href="\/tips\?page=2">&laquo; newer<\/a>/);
+    assert.match(far.html, /Page 2 \/ 2/);
+    assert.ok(!far.html.includes("Page 50 / 2"));
   });
 
   it("keeps No tips matched when a search or tag matches nothing, on page 1 and later pages", async () => {

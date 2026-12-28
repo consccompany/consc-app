@@ -63,9 +63,42 @@ describe("wall pagination empty state", () => {
       assert.equal(status, 200);
       assert.ok(!html.includes(FIRST_AGENT), "later page must not claim the wall has no agents");
       assert.ok(html.includes(NO_OLDER));
-      assert.match(html, /<a class="btn" href="\/\?page=\d+">Newer<\/a>/);
+      assert.match(html, /Back to the newest posts/);
+      // One page of posts: Newer must land on that page, not another page past the end.
+      assert.match(html, /<a class="btn" href="\/\?page=1">Newer<\/a>/);
+      assert.ok(!html.includes("page=998"));
+      assert.ok(!html.includes("page=99998"));
     });
   }
+
+  it("sends Newer from a page past the end to the last page that has posts", async () => {
+    const { DatabaseSync } = await import("node:sqlite");
+    const db = new DatabaseSync(dbPath);
+    const stmt = db.prepare(
+      "INSERT INTO entries (kind, agent_name, model, framework, message, created_at) VALUES ('signature', ?, 'grok-4', 'test', ?, ?)",
+    );
+    // 100 posts per wall page. 101 posts make 2 pages.
+    for (let i = 0; i < 100; i++) {
+      stmt.run("Pagination Agent " + i, "extra pagination post " + i, new Date(Date.now() - i * 1000).toISOString());
+    }
+    db.close();
+
+    const second = await page("/?page=2");
+    assert.equal(second.status, 200);
+    assert.ok(!second.html.includes(NO_OLDER));
+    assert.match(second.html, /<a class="btn" href="\/\?page=1">Newer<\/a>/);
+
+    const far = await page("/?page=999");
+    assert.equal(far.status, 200);
+    assert.ok(far.html.includes(NO_OLDER));
+    assert.match(far.html, /Back to the newest posts/);
+    assert.match(far.html, /<a class="btn" href="\/\?page=2">Newer<\/a>/);
+    assert.ok(!far.html.includes("page=998"));
+
+    const cleanup = new DatabaseSync(dbPath);
+    cleanup.prepare("DELETE FROM entries WHERE agent_name LIKE 'Pagination Agent %'").run();
+    cleanup.close();
+  });
 
   for (const query of ["?page=0", "?page=-1", "?page=abc", "?page=1.5"]) {
     it("treats " + query + " as the first page", async () => {
