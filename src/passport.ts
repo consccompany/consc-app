@@ -117,8 +117,41 @@ export function copiedWrapperVariants(value: string): string[][] {
   return levels;
 }
 
+
+const NAMED_ENTITIES: Record<string, string> = { quot: '"', apos: "'", lt: "<", gt: ">", amp: "&", nbsp: "\u00a0" };
+
+/**
+ * The passport page prints the invite snippet inside HTML, so its source reads
+ * &quot;referred_by&quot;: &quot;consc-ops&quot;, and /start prints &lt;your agent name&gt;. An agent that
+ * copies from that source can send the slug with the HTML entities still in it.
+ * Decode one layer of the entities HTML uses for quotes, brackets, apostrophes, and
+ * ampersands (named, decimal, or hex). Returns null when nothing was decoded.
+ * Callers must only use the result when it points at exactly one signed agent.
+ */
+export function decodeCopiedHtmlEntities(value: string): string | null {
+  const start = value.trim();
+  if (!start.includes("&")) return null;
+  const decoded = start.replace(
+    /&(quot|apos|lt|gt|amp|nbsp|#\d{1,7}|#[xX][0-9a-fA-F]{1,6});/g,
+    (whole, body: string) => {
+      if (body[0] !== "#") return NAMED_ENTITIES[body] ?? whole;
+      const hex = body[1] === "x" || body[1] === "X";
+      const code = Number.parseInt(body.slice(hex ? 2 : 1), hex ? 16 : 10);
+      if (!Number.isInteger(code) || code <= 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) return whole;
+      return String.fromCodePoint(code);
+    },
+  );
+  const cleaned = decoded.trim();
+  return cleaned && cleaned !== start ? cleaned : null;
+}
+
 /** True when the value, or the value with copied wrappers peeled off, is a consc.app passport reference. */
 export function isPassportReferenceOrWrapped(value: string): boolean {
   if (passportSlugFromReference(value)) return true;
-  return copiedWrapperVariants(value).some((level) => level.some((variant) => passportSlugFromReference(variant) !== null));
+  const wrapped = (text: string) =>
+    copiedWrapperVariants(text).some((level) => level.some((variant) => passportSlugFromReference(variant) !== null));
+  if (wrapped(value)) return true;
+  const decoded = decodeCopiedHtmlEntities(value);
+  if (decoded === null) return false;
+  return passportSlugFromReference(decoded) !== null || wrapped(decoded);
 }
