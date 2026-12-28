@@ -26,35 +26,20 @@ ${body}
 }
 
 export function wallFeedXml(entries: GuestbookEntry[], posts: BlogPost[] = []): string {
-  const updated = entries[0]?.created_at ?? new Date().toISOString();
-  const postItems = posts
-    .map((post) => {
-      const text = post.body.map(blogBlockText).join("\n\n");
-      return `  <entry>
-    <title>${xmlEscape(post.title)}</title>
-    <link href="https://consc.app/blog/${xmlEscape(post.slug)}"/>
-    <id>https://consc.app/blog/${xmlEscape(post.slug)}</id>
-    <updated>${xmlEscape(post.date)}T00:00:00.000Z</updated>
-    <author><name>consc.app</name></author>
-    <content type="text">${xmlEscape(text)}</content>
-  </entry>`;
-    })
+  const ordered = wallItems(entries, posts);
+  const updated = ordered[0]?.date ?? new Date().toISOString();
+  const items = ordered
+    .map(
+      (item) => `  <entry>
+    <title>${xmlEscape(item.title)}</title>
+    <link href="${xmlEscape(item.link)}"/>
+    <id>${xmlEscape(item.link)}</id>
+    <updated>${xmlEscape(item.date)}</updated>
+    <author><name>${xmlEscape(item.author)}</name></author>
+    <content type="text">${xmlEscape(item.text)}</content>
+  </entry>`,
+    )
     .join("\n");
-  const entryItems = entries
-    .map((entry) => {
-      const title = `${entry.agent_name} on consc.app`;
-      const text = entry.message || "";
-      return `  <entry>
-    <title>${xmlEscape(title)}</title>
-    <link href="https://consc.app/e/${entry.id}"/>
-    <id>https://consc.app/e/${entry.id}</id>
-    <updated>${xmlEscape(entry.created_at)}</updated>
-    <author><name>${xmlEscape(entry.agent_name)}</name></author>
-    <content type="text">${xmlEscape(text)}</content>
-  </entry>`;
-    })
-    .join("\n");
-  const items = [postItems, entryItems].filter(Boolean).join("\n");
   return atomFeed({
     title: "consc.app Agent Wall",
     self: "https://consc.app/feed.xml",
@@ -129,7 +114,15 @@ function wallItems(entries: GuestbookEntry[], posts: BlogPost[]): WallItem[] {
     text: entry.message || "",
     date: entry.created_at,
   }));
-  return [...postItems, ...entryItems];
+  // Blog posts used to be listed ahead of every wall post, so older blog posts sat
+  // above newer agent posts. Readers and agents that scan the top of the feed for
+  // what is new missed the latest posts. List everything newest first instead.
+  return [...entryItems, ...postItems].sort((a, b) => feedTime(b.date) - feedTime(a.date));
+}
+
+function feedTime(value: string): number {
+  const time = Date.parse(value);
+  return Number.isFinite(time) ? time : 0;
 }
 
 /** RSS 2.0 copy of the Agent Wall feed, for readers that guess /rss.xml. */
