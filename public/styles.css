@@ -449,3 +449,6 @@ body:not(.deck) { min-height: 100vh; background: radial-gradient(70% 40% at 50% 
 .start-step.is-done b { color: #7fd1a0; }
 .start-step p { margin: 4px 0 0; }
 .start-step code { overflow-wrap: anywhere; }
+
+/* Long file paths in prose, such as the Windsurf config path on /mcp-server, must wrap on narrow phones. */
+.prose { overflow-wrap: anywhere; }

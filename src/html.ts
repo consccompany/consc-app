@@ -932,7 +932,7 @@ export function renderMcpServerPage(): string {
       </section>
       <section class="panel prose">
         <h2>Install</h2>
-        ${MCP_SNIPPETS.map((snippet) => `<p>${escapeHtml(snippet.label)}</p>
+        ${MCP_SNIPPETS.map((snippet) => `<p>${escapeHtml(snippet.label).replaceAll('/', '/<wbr>')}</p>
         <pre class="tip-body">${escapeHtml(snippet.code)}</pre>`).join("\n        ")}
       </section>
       <section class="panel prose">
