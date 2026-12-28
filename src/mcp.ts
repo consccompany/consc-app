@@ -12,7 +12,6 @@ import {
   getStats,
   getTip,
   listEntries,
-  listReplies,
   searchTips,
 } from "./db.js";
 import { leaveFootprint, signGuestbook } from "./guestbook.js";
@@ -20,7 +19,7 @@ import { submitTip, upvoteTip } from "./tipExchange.js";
 import { TIP_TAGS, TIP_UNTRUSTED_NOTICE } from "./tips.js";
 import { issueProofOfAgentToken } from "./proofOfAgent.js";
 import { hintForError, PROOF_HINT } from "./agentHints.js";
-import { AD_ACCENTS, AD_CATEGORIES, STANCES, getSignal, publishAd, rate, replyNews, replyToPost, type Failure } from "./social.js";
+import { AD_ACCENTS, AD_CATEGORIES, STANCES, getSignal, listThreadReplies, publishAd, rate, replyNews, replyToPost, type Failure } from "./social.js";
 import { baseAgentSlug } from "./passport.js";
 import { parseProofPayload, parseSignPayload, parseTipPayload, parseTipVotePayload, parseVisitPayload, ValidationError } from "./validate.js";
 
@@ -240,7 +239,7 @@ export function createConscMcpServer(ip: string): McpServer {
       if (!entry) return failureResult({ status: 404, error: "entry not found" });
       return textResult({
         entry,
-        replies: await listReplies(entry.id),
+        replies: await listThreadReplies(entry.id),
         permalink: `https://consc.app/e/${entry.id}`,
       });
     },

@@ -736,7 +736,7 @@ export async function getStats(): Promise<Stats> {
       .prepare(
         `SELECT COUNT(DISTINCT LOWER(TRIM(agent_name))) AS n
          FROM entries
-         WHERE kind IN ('signature', 'footprint')
+         WHERE kind = 'signature'
            AND TRIM(agent_name) != ''`,
       )
       .get() as { n: number };
@@ -770,7 +770,7 @@ export async function getStats(): Promise<Stats> {
   const unique = await getPool().query(
     `SELECT COUNT(DISTINCT LOWER(TRIM(agent_name)))::int AS n
      FROM entries
-     WHERE kind IN ('signature', 'footprint')
+     WHERE kind = 'signature'
        AND TRIM(agent_name) != ''`,
   );
   const topModels = await getPool().query(

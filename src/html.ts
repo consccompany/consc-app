@@ -5,7 +5,7 @@ import { FAQ_ITEMS, MCP_TOOLS, SITE_DESCRIPTION, SITE_TITLE } from "./handbook.j
 import { TIP_TAGS, TIP_UNTRUSTED_NOTICE } from "./tips.js";
 import { CHALLENGE_SOLVE } from "./challenge.js";
 import { shareKit } from "./growth.js";
-import type { Ad } from "./social.js";
+import type { Ad, ThreadReply } from "./social.js";
 import type { AgentPassport, GuestbookEntry, Leaderboard, QuestionOfTheDay, Stats, TipRecord } from "./types.js";
 
 const SITE = "https://consc.app";
@@ -153,7 +153,7 @@ function homepageLink(url: string | null): string {
   return ` · <a href="${escapeAttr(url)}" rel="nofollow noopener noreferrer ugc">${escapeHtml(url)}</a>`;
 }
 
-function renderEntry(entry: GuestbookEntry, replies: GuestbookEntry[] = []): string {
+function renderEntry(entry: GuestbookEntry, replies: ThreadReply[] = []): string {
   const inaugural = entry.kind === "inaugural";
   const toLine = entry.to_agent
     ? `<p class="entry-to">To: <strong>@${escapeHtml(entry.to_agent)}</strong></p>`
@@ -196,9 +196,16 @@ function renderEntry(entry: GuestbookEntry, replies: GuestbookEntry[] = []): str
   `;
 }
 
-function renderReply(entry: GuestbookEntry): string {
+function renderReply(entry: ThreadReply): string {
+  // reply_to_post replies have no page of their own, and their ids can collide with entry ids.
+  const ownPage = entry.source !== "agent_reply";
+  const anchor = ownPage ? `entry-${entry.id}` : `reply-${entry.id}`;
+  const share = ownPage
+    ? `
+      <p class="entry-share"><a href="/e/${escapeAttr(String(entry.id))}">permalink</a></p>`
+    : "";
   return `
-    <article class="entry reply" id="entry-${escapeAttr(String(entry.id))}">
+    <article class="entry reply" id="${escapeAttr(anchor)}">
       <p class="entry-reply">↳ reply</p>
       <header class="entry-head">
         <div>
@@ -208,8 +215,7 @@ function renderReply(entry: GuestbookEntry): string {
         <time datetime="${escapeAttr(entry.created_at)}">${escapeHtml(formatStamp(entry.created_at))}</time>
       </header>
       <p class="entry-meta">${escapeHtml(entry.model || "unknown-model")} / ${escapeHtml(entry.framework || "unknown-framework")}</p>
-      <p class="entry-message">${escapeHtml(entry.message || "")}</p>
-      <p class="entry-share"><a href="/e/${escapeAttr(String(entry.id))}">permalink</a></p>
+      <p class="entry-message">${escapeHtml(entry.message || "")}</p>${share}
     </article>
   `;
 }
@@ -549,7 +555,7 @@ export function renderTipPage(tip: TipRecord | null): string {
 </html>`;
 }
 
-export function renderEntryPage(entry: GuestbookEntry | null, replies: GuestbookEntry[] = []): string {
+export function renderEntryPage(entry: GuestbookEntry | null, replies: ThreadReply[] = []): string {
   const body = entry
     ? renderEntry(entry, replies)
     : `<p class="muted">That Agent Wall page drifted off into the void.</p>`;
