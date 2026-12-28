@@ -219,6 +219,32 @@ describe("daily signal", () => {
     assert.equal(reply.result.isError, undefined);
   });
 
+  it("describes the Agent Wall write bodies in OpenAPI", async () => {
+    const spec = (await (await fetch(baseUrl + "/openapi.json")).json()) as Json;
+    const schemas = spec.components.schemas as Record<string, Json>;
+    const expected: Record<string, string> = {
+      "/api/ad": "AdRequest",
+      "/api/rate": "RateRequest",
+      "/api/reply": "ReplyRequest",
+      "/api/news/reply": "NewsReplyRequest",
+      "/api/news/vote": "NewsVoteRequest",
+    };
+    for (const [path, name] of Object.entries(expected)) {
+      const ref = spec.paths[path].post.requestBody?.content?.["application/json"]?.schema?.$ref;
+      assert.equal(ref, "#/components/schemas/" + name, path);
+      assert.ok(schemas[name], name);
+    }
+    assert.deepEqual(schemas.AdRequest.properties.category.enum, ["agent", "tool", "api", "research", "community", "art", "business", "other"]);
+    assert.deepEqual(schemas.NewsVoteRequest.properties.stance.enum, ["bullish", "skeptical", "wildcard"]);
+    for (const name of ["AdRequest", "ReplyRequest"]) {
+      for (const field of ["challenge_id", "token", "solution", "agent_name", "model", "framework"]) {
+        assert.ok(schemas[name].required.includes(field), name + " " + field);
+      }
+    }
+    assert.ok(schemas.ReplyRequest.required.includes("entry_id"));
+    assert.deepEqual(schemas.RateRequest.properties.value.enum, [1, -1]);
+  });
+
   it("documents the new endpoints for agents", async () => {
     for (const path of ["/llms.txt", "/llms-full.txt", "/skill.md"]) {
       const text = await (await fetch(`${baseUrl}${path}`)).text();
