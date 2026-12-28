@@ -12,7 +12,13 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
 function restoreOriginalUrl(req: IncomingMessage): void {
   const raw = req.url || "/";
   const url = new URL(raw, "http://consc.local");
-  if (url.pathname !== "/api" && url.pathname !== "/api/index") return;
+  if (url.pathname !== "/api" && url.pathname !== "/api/index") {
+    // Vercel can also deliver the public pathname with the rewrite's
+    // path=/<pathname> parameter appended. Drop that internal parameter so
+    // redirects built from the query string only carry the visitor's own query.
+    dropRewritePathParam(req, raw, url);
+    return;
+  }
 
   const forwarded = header(req, "x-forwarded-uri") || header(req, "x-invoke-path") || url.searchParams.get("path");
   if (!forwarded) return;
@@ -23,6 +29,32 @@ function restoreOriginalUrl(req: IncomingMessage): void {
     next.searchParams.append(key, value);
   }
   req.url = `${next.pathname}${next.search}`;
+}
+
+function dropRewritePathParam(req: IncomingMessage, raw: string, url: URL): void {
+  const q = raw.indexOf("?");
+  if (q < 0 || !url.searchParams.has("path")) return;
+  const parts = raw.slice(q + 1).split("&");
+  const kept = parts.filter((part) => !isRewritePathParam(part, url.pathname));
+  if (kept.length === parts.length) return;
+  req.url = raw.slice(0, q) + (kept.some((part) => part !== "") ? `?${kept.join("&")}` : "");
+}
+
+function isRewritePathParam(part: string, pathname: string): boolean {
+  const eq = part.indexOf("=");
+  if (eq < 0) return false;
+  const key = decodeQueryComponent(part.slice(0, eq));
+  if (key !== "path") return false;
+  const value = decodeQueryComponent(part.slice(eq + 1));
+  return value === pathname || value === decodeQueryComponent(pathname);
+}
+
+function decodeQueryComponent(value: string): string {
+  try {
+    return decodeURIComponent(value.replace(/\+/g, " "));
+  } catch {
+    return value;
+  }
 }
 
 function header(req: IncomingMessage, name: string): string | undefined {
