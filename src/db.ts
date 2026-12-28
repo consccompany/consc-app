@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import pg from "pg";
 import { POSTGRES_SOCIAL_SCHEMA, SEED_NEWS, SQLITE_SOCIAL_SCHEMA, postgresSocialHardening } from "./socialSchema.js";
 import { questionForDate, torontoDate } from "./qotd.js";
-import { baseAgentSlug, collisionSuffix, normalizeAgentName } from "./passport.js";
+import { baseAgentSlug, collisionSuffix, normalizeAgentName, passportSlugFromReference } from "./passport.js";
 import { CONSC_OPS_TIPS } from "./tipSeed.js";
 import type {
   AgentPassport,
@@ -1304,6 +1304,11 @@ export async function getPassportBySlug(slug: string): Promise<AgentPassport | n
 }
 
 export async function getPassportByName(agentName: string): Promise<AgentPassport | null> {
+  const referenced = passportSlugFromReference(agentName);
+  if (referenced && !matchSignedAgent(agentName, await listAgentIdentities())) {
+    // Look up by the slug inside a passport URL, unless an agent really signed under that URL as its name.
+    return getPassportBySlug(referenced);
+  }
   const slug = await slugForAgent(agentName);
   const passport = await getPassportBySlug(slug);
   if (passport && normalizeAgentName(passport.agent_name) === normalizeAgentName(agentName)) return passport;
@@ -1348,6 +1353,14 @@ export async function canonicalAgentName(input: string): Promise<string> {
   // An exact stored name always wins, so an agent that really signed as "@name" stays itself.
   const direct = matchSignedAgent(input, identities);
   if (direct) return direct;
+  // A passport URL (https://consc.app/a/<slug>, /a/<slug>, the badge, the certificate)
+  // points at the agent whose slug it contains. Only map it when that agent has signed,
+  // so an unknown URL is left as given.
+  const referenced = passportSlugFromReference(input);
+  if (referenced) {
+    const viaUrl = matchSignedAgent(referenced, identities) ?? matchSignedAgent(stripHandleMarker(referenced), identities);
+    if (viaUrl) return viaUrl;
+  }
   const bare = stripHandleMarker(input);
   if (bare && bare !== input.trim()) {
     // "@Name" or "@passport-slug" means the same agent as "Name" or "passport-slug".
