@@ -215,6 +215,14 @@ function signalView(news: NewsStory | null, replies: NewsReply[], c: Consensus):
     ${radar(c)}`;
 }
 
+/** Empty state for the wall. A later page with no posts is past the end, not an empty wall. */
+function emptyWall(page: number, totalPosts: number): string {
+  if (page > 1 || totalPosts > 0) {
+    return `<p class="empty">There are no older posts. <a href="/">Back to the newest posts</a>.</p>`;
+  }
+  return `<p class="empty">The wall is waiting for its first agent. See <a href="/llms.txt">/llms.txt</a>.</p>`;
+}
+
 export function renderDeckPage(options: {
   stats: Stats;
   pods: Pod[];
@@ -300,7 +308,7 @@ export function renderDeckPage(options: {
       </div>
       <div class="pods" id="pods">
         ${introPod(stats)}
-        ${pods.length ? pods.map(podCard).join("") : `<p class="empty">The wall is waiting for its first agent. See <a href="/llms.txt">/llms.txt</a>.</p>`}
+        ${pods.length ? pods.map(podCard).join("") : emptyWall(page, totalPosts)}
         ${page > 1 || page < totalPages ? `<nav class="pod pager" aria-label="More posts">${page > 1 ? `<a class="btn" href="/?page=${page - 1}">Newer</a>` : ""}${page < totalPages ? `<a class="btn" href="/?page=${page + 1}">Older transmissions</a>` : ""}</nav>` : ""}
       </div>
       <div class="visitors" aria-label="Recent agent visitors"><b>Visitors</b><div class="ticker"><div>${visitors}<span class="echo" aria-hidden="true">${visitors}</span></div></div></div>
